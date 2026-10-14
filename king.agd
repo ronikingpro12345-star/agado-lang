@@ -1,22 +1,26 @@
 using: ioput;
-func: bool king1() {
-    return true;
+using: math;
+
+let: global_bonus = 50;
+
+func: boost = [&](amt, &hp) {
+    hp = hp + amt + global_bonus;
+    global_bonus = global_bonus + 25;
 }
-func: int king2() {
-    return 1;
+
+func: calc_hypotenuse = [](a, b) {
+    return math::sqrt(a * a + b * b);
 }
-func: string king3() {
-    return "hello";
+
+let: player_hp = 100;
+boost(30, player_hp);
+
+op: player_hp;
+op: global_bonus;
+op: calc_hypotenuse(3, 4);
+
+let: sum = 0;
+for: 0;1(i<1000000){
+    sum = sum + i;
 }
-func: char king4() {
-    return 'a';
-}
-func: double king5() {
-    return 1.00;
-}
-let: bool a = king1(); 
-let: int b = king2();
-let: string c = king3();
-let: char d = king4();
-let: double e = king5();
-op: a,b,c,d,e ;
+op: sum;

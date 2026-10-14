@@ -24,33 +24,31 @@ bool is_float_literal(const string& s){
            s.back()=='f';
 }
 
-bool is_double_literal(const string& s){
-
-    bool dot=false;
-
-    for(char c:s){
-
-        if(c=='.'){
-            if(dot) return false;
-            dot=true;
-        }
-        else if(!isdigit(c))
-            return false;
+bool is_int_literal(const string& s){
+    if(s.empty()) return false;
+    int start = (s[0] == '-') ? 1 : 0; // Skip negative sign
+    if(s.size() == start) return false; // Catch lone "-"
+    
+    for(int i = start; i < s.size(); i++){
+        if(!isdigit(s[i])) return false;
     }
-
-    return dot;
+    return true;
 }
 
-bool is_int_literal(const string& s){
-
+bool is_double_literal(const string& s){
     if(s.empty()) return false;
+    bool dot = false;
+    int start = (s[0] == '-') ? 1 : 0;
+    if(s.size() == start) return false;
 
-    for(char c:s){
-        if(!isdigit(c))
-            return false;
+    for(int i = start; i < s.size(); i++){
+        if(s[i] == '.'){
+            if(dot) return false;
+            dot = true;
+        }
+        else if(!isdigit(s[i])) return false;
     }
-
-    return true;
+    return dot;
 }
 
 bool is_longlong_literal(const string& s){
