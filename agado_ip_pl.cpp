@@ -11,8 +11,11 @@
 #include <cmath>
 #include <stack>
 #include <fstream>
+#include <limits>
+#include <chrono>
 #include "ast.hpp"
-#include "semantic.hpp"
+#include "autotype.hpp"
+#include "bytecode.hpp"
 using namespace std;
 
 struct Block {
@@ -32,12 +35,14 @@ set<string>active_library;
 vector<string>full_code;
 vector<string>order;
 set<string>key_word;
-map<string, UserFunc> user_funcs;
-map<string, map<string, function<double(vector<string>)>>> libs;
+// ✅ WITH THESE:
+unordered_map<string, UserFunc> user_funcs;
+unordered_map<string, FunctionNode*> ast_funcs;
+unordered_map<string, unordered_map<string, function<double(vector<string>)>>> libs;
 
-map<string, string> var_type;
-vector<string>lines;
-vector<map<string, variant<int,double,float,long long,char,string,bool>>> scope_stack;
+unordered_map<string, string> var_type;
+vector<string> lines;
+vector<unordered_map<string, variant<int,double,float,long long,char,string,bool>>> scope_stack;
 variant<int,double,float,long long,char,string,bool> function_return_value;
 
 bool function_return_flag = false;
@@ -82,82 +87,162 @@ void load_from_file(const string& filename){
 }
 vector<Block> blocks;
 
-double eval(ASTNode* node){
+double eval(ASTNode* node) {
+    if (node == nullptr) return 0;
 
-    if(node==nullptr)
-        return 0;
+    switch (node->type) {
+        case NodeType::Number:
+            return static_cast<NumberNode*>(node)->value;
 
+        case NodeType::Variable:
+            return get_number(static_cast<VariableNode*>(node)->name);
 
-    if(auto n=
-       dynamic_cast<NumberNode*>(node))
-    {
-        return n->value;
+        case NodeType::Bool:
+            return static_cast<BoolNode*>(node)->value ? 1.0 : 0.0;
+
+        case NodeType::Unary: {
+            auto u = static_cast<UnaryNode*>(node);
+            double val = eval(u->child);
+            if (u->op == "-") return -val;
+            if (u->op == "!") return (val == 0.0) ? 1.0 : 0.0;
+            return val;
+        }
+
+        case NodeType::Call: {
+            auto c = static_cast<CallNode*>(node);
+            vector<double> args;
+            args.reserve(c->args.size());
+            for (auto a : c->args) args.push_back(eval(a));
+
+            auto result = call_ast_function(c->name, args, c->args);
+
+            if (holds_alternative<double>(result)) return get<double>(result);
+            if (holds_alternative<int>(result)) return get<int>(result);
+            if (holds_alternative<long long>(result)) return (double)get<long long>(result);
+            if (holds_alternative<float>(result)) return get<float>(result);
+            if (holds_alternative<bool>(result)) return get<bool>(result) ? 1.0 : 0.0;
+            return 0.0;
+        }
+
+        case NodeType::Binary: {
+            auto b = static_cast<BinaryNode*>(node);
+            double L = eval(b->left);
+            double R = eval(b->right);
+
+            if (b->op == "+")  return L + R;
+            if (b->op == "-")  return L - R;
+            if (b->op == "*")  return L * R;
+            if (b->op == "/")  return L / R;
+            if (b->op == "**") return pow(L, R);
+            if (b->op == "==") return L == R;
+            if (b->op == "!=") return L != R;
+            if (b->op == ">")  return L > R;
+            if (b->op == "<")  return L < R;
+            if (b->op == ">=") return L >= R;
+            if (b->op == "<=") return L <= R;
+            if (b->op == "&&") return L && R;
+            if (b->op == "||") return L || R;
+            return 0.0;
+        }
+
+        default:
+            return 0.0;
+    }
+}
+// ✅ NEW: AST Function Caller
+variant<int,double,float,long long,char,string,bool> call_ast_function(
+    string name,
+    vector<double> args,
+    const vector<ASTNode*>& raw_arg_nodes = {}
+) {
+    // 1. Library Functions (math::add)
+    size_t colon_pos = name.find("::");
+    if (colon_pos != string::npos) {
+        string lib = name.substr(0, colon_pos);
+        string func = name.substr(colon_pos + 2);
+        
+        if (!active_library.count(lib)) {
+            cout << "Error: Library not included: " << lib << endl;
+            return 0.0;
+        }
+        if (libs[lib].count(func)) {
+            vector<string> str_args;
+            for (double d : args) str_args.push_back(to_string(d));
+            return libs[lib][func](str_args);
+        }
+    }
+    
+    // 2. Check User AST Functions
+    if (!ast_funcs.count(name)) {
+        cout << "Error: Function not found: " << name << endl;
+        return 0.0;
+    }
+    
+    FunctionNode* fn = ast_funcs[name];
+
+    // 3. Bind reference parameters (&b) in caller's scope BEFORE changing scope_floor
+    vector<variant<int,double,float,long long,char,string,bool>*> ref_targets(fn->params.size(), nullptr);
+    vector<string> ref_types(fn->params.size(), "double");
+
+    for (size_t i = 0; i < fn->params.size(); i++) {
+        if (i < fn->is_ref_param.size() && fn->is_ref_param[i] && i < raw_arg_nodes.size()) {
+            if (auto v_node = dynamic_cast<VariableNode*>(raw_arg_nodes[i])) {
+                ref_targets[i] = find_var(v_node->name);
+                ref_types[i] = var_type[v_node->name];
+            }
+        }
     }
 
+    // 4. Open function scope and set [] vs [&] isolation boundary
+    int prev_floor = scope_floor;
+    scope_stack.push_back({});
 
-    if(auto v=
-      dynamic_cast<VariableNode*>(node))
-    {
-        return get_number(
-            v->name
-        );
+    if (fn->capture_global) {
+        scope_floor = 0; // [&] -> allow full global/class access
+    } else {
+        scope_floor = (int)scope_stack.size() - 1; // [] -> strict local isolation
     }
 
+    // 5. Initialize parameters with auto-inferred types
+    for (size_t i = 0; i < fn->params.size(); i++) {
+        double val = (i < args.size()) ? args[i] : 0.0;
+        string p_type = (val == floor(val)) ? "int" : "double";
+        var_type[fn->params[i]] = p_type;
 
-    if(auto b=
-       dynamic_cast<BinaryNode*>(node))
-    {
-        double L=
-        eval(
-            b->left
-        );
-
-        double R=
-        eval(
-            b->right
-        );
-
-
-        if(b->op=="+")
-            return L+R;
-
-        if(b->op=="-")
-            return L-R;
-
-        if(b->op=="*")
-            return L*R;
-
-        if(b->op=="/")
-            return L/R;
-
-        if(b->op=="**")
-            return pow(L,R);
-
-        if(b->op=="==")
-            return L==R;
-
-        if(b->op=="!=")
-            return L!=R;
-
-        if(b->op==">")
-            return L>R;
-
-        if(b->op=="<")
-            return L<R;
-
-        if(b->op==">=")
-            return L>=R;
-
-        if(b->op=="<=")
-            return L<=R;
-
-        if(b->op=="&&")
-            return L&&R;
-
-        if(b->op=="||")
-            return L||R;
+        if (p_type == "int") scope_stack.back()[fn->params[i]] = (int)val;
+        else scope_stack.back()[fn->params[i]] = val;
     }
 
+    function_return_flag = false;
+    function_return_value = 0;
+
+    // 6. Execute function body
+    execute_ast(fn->body);
+
+    // 7. Write back reference parameters (&b) to caller variables
+    for (size_t i = 0; i < fn->params.size(); i++) {
+        if (ref_targets[i] != nullptr) {
+            auto &local_val = scope_stack.back()[fn->params[i]];
+            double num_val = 0;
+            if (holds_alternative<int>(local_val)) num_val = get<int>(local_val);
+            else if (holds_alternative<double>(local_val)) num_val = get<double>(local_val);
+
+            if (ref_types[i] == "int") *ref_targets[i] = (int)num_val;
+            else if (ref_types[i] == "longlong") *ref_targets[i] = (long long)num_val;
+            else if (ref_types[i] == "float") *ref_targets[i] = (float)num_val;
+            else if (ref_types[i] == "bool") *ref_targets[i] = (num_val != 0);
+            else *ref_targets[i] = num_val;
+        }
+    }
+
+    // 8. Restore scope and isolation floor
+    scope_stack.pop_back();
+    scope_floor = prev_floor;
+
+    if (function_return_flag) {
+        function_return_flag = false;
+        return function_return_value;
+    }
     return 0;
 }
 void build_blocks(vector<string>& code){
@@ -223,132 +308,6 @@ void execute(ASTNode* node)
         x
         );
     }
-}
-ASTNode* parseStatement(
-    vector<string>& t
-)
-{
-    if(t.empty())
-        return nullptr;
-
-    ASTParser parser;
-
-    // =====================
-    // let: int x = expr
-    // =====================
-
-    if(t[0]=="let:")
-    {
-        string type=t[1];
-        string name=t[2];
-
-        ASTNode* value=nullptr;
-
-        if(
-           t.size()>4 &&
-           t[3]=="="
-        )
-        {
-            value=
-
-            parser.parse(
-                t,
-                4,
-                t.size()-1
-            );
-        }
-
-        return new DeclareNode(
-            type,
-            name,
-            value
-        );
-    }
-
-
-    // =====================
-    // op: expression
-    // =====================
-
-    if(t[0]=="op:")
-    {
-        ASTNode* expr=
-
-        parser.parse(
-            t,
-            1,
-            t.size()-1
-        );
-
-        return new OutputNode(
-            expr
-        );
-    }
-
-
-    // =====================
-    // ip: variable
-    // =====================
-
-    if(
-       t[0]=="ip:" &&
-       t.size()>1
-    )
-    {
-        return new InputNode(
-            t[1]
-        );
-    }
-
-
-    // =====================
-    // x = expression
-    // =====================
-
-    if(
-       t.size()>2 &&
-       t[1]=="="
-    )
-    {
-        string name=t[0];
-
-        ASTNode* expr=
-
-        parser.parse(
-            t,
-            2,
-            t.size()-1
-        );
-
-        return new AssignNode(
-            name,
-            expr
-        );
-    }
-
-    return nullptr;
-}
-double get_number(string s){
-
-    // VARIABLE
-    if(find_var(s) != nullptr){
-        auto &v = *find_var(s);
-
-        if(holds_alternative<int>(v)) return get<int>(v);
-        if(holds_alternative<double>(v)) return get<double>(v);
-        if(holds_alternative<float>(v)) return get<float>(v);
-        if(holds_alternative<long long>(v)) return get<long long>(v);
-        if(holds_alternative<bool>(v)) return get<bool>(v) ? 1 : 0;
-    }
-
-    // NUMBER
-    if(is_number(s)){
-       return safe_stod(s);
-    }
-
-    //❌ FINAL PROTECTION
-   cout << "Error: invalid token in expression: " << s << endl;
-throw runtime_error("STOP");
 }
 int find_block_end(int start){
     for(auto &b : blocks){
@@ -566,16 +525,11 @@ if(c == '|' && i+1 < line.size() && line[i+1] == '|'){
             continue;
         }
 
-       if(c == ':' && i+1 < line.size() && line[i+1] == ':'){
-    if(!temp.empty()){
-        order.push_back(temp);
-        temp = "";
-    }
-
-    order.push_back("::");
-    i++;
-    continue;
-}
+      if(c == ':' && i+1 < line.size() && line[i+1] == ':'){
+            temp += "::"; // Append directly to temp instead of splitting
+            i++;
+            continue;
+        }
 
         // 🔥 NORMAL CHAR 
         temp += c;
@@ -747,6 +701,279 @@ void handle_output(vector<string>& tokens, int l, int r){
             double val = evaluate_expression(tokens, i, i);
             cout << val;
         }
+    }
+}
+void execute_ast(ASTNode* node) {
+    if (!node) return;
+
+    switch (node->type) {
+
+        // 🔹 PROGRAM ROOT
+        case NodeType::Program: {
+            auto program = static_cast<ProgramNode*>(node);
+            for (auto stmt : program->statements) {
+                execute_ast(stmt);
+                if (break_flag || continue_flag || function_return_flag) break;
+            }
+            break;
+        }
+
+        // 🔹 CODE BLOCK { ... }
+        case NodeType::Block: {
+            auto b = static_cast<BlockNode*>(node);
+            scope_stack.push_back({});
+            for (auto stmt : b->statements) {
+                execute_ast(stmt);
+                if (break_flag || continue_flag || function_return_flag) break;
+            }
+            scope_stack.pop_back();
+            break;
+        }
+
+        // 🔹 USING LIBRARY (using: ioput;)
+        case NodeType::Using: {
+            auto u_node = static_cast<UsingNode*>(node);
+            active_library.insert(u_node->libName);
+            break;
+        }
+
+        // 🔹 FUNCTION REGISTRATION (func: name = [](){})
+        case NodeType::Function: {
+            auto f_node = static_cast<FunctionNode*>(node);
+            ast_funcs[f_node->name] = f_node;
+            break;
+        }
+
+        // 🔹 RETURN STATEMENT
+        case NodeType::Return: {
+            auto ret_node = static_cast<ReturnNode*>(node);
+            if (ret_node->expr && ret_node->expr->type == NodeType::String) {
+                auto s_node = static_cast<StringNode*>(ret_node->expr);
+                function_return_value = s_node->value;
+            } else {
+                double val = eval(ret_node->expr);
+                string r_type = infer_ast_type(ret_node->expr, val, var_type);
+                if (r_type == "int") function_return_value = (int)val;
+                else if (r_type == "longlong") function_return_value = (long long)val;
+                else if (r_type == "bool") function_return_value = (val != 0);
+                else function_return_value = val;
+            }
+            function_return_flag = true;
+            break;
+        }
+
+        // 🔹 STANDALONE FUNCTION CALL
+        case NodeType::Call: {
+            auto call_node = static_cast<CallNode*>(node);
+            vector<double> args;
+            args.reserve(call_node->args.size());
+            for (auto a : call_node->args) args.push_back(eval(a));
+            call_ast_function(call_node->name, args, call_node->args);
+            break;
+        }
+
+        // 🔹 VARIABLE DECLARATION (let: x = ...)
+        case NodeType::Declare: {
+            auto declare = static_cast<DeclareNode*>(node);
+
+            // Case A: Direct string literal -> let: x = "system";
+            if (declare->value && declare->value->type == NodeType::String) {
+                auto s_node = static_cast<StringNode*>(declare->value);
+                var_type[declare->name] = "string";
+                set_var(declare->name, s_node->value);
+            }
+            // Case B: Copying an existing variable -> let: y = x;
+            else if (declare->value && declare->value->type == NodeType::Variable) {
+                auto v_node = static_cast<VariableNode*>(declare->value);
+                auto ptr = find_var(v_node->name);
+                if (ptr && holds_alternative<string>(*ptr)) {
+                    var_type[declare->name] = "string";
+                    set_var(declare->name, get<string>(*ptr));
+                } else if (ptr && holds_alternative<char>(*ptr)) {
+                    var_type[declare->name] = "char";
+                    set_var(declare->name, get<char>(*ptr));
+                } else {
+                    double val = eval(declare->value);
+                    string final_type = infer_ast_type(declare->value, val, var_type);
+                    var_type[declare->name] = final_type;
+                    if (final_type == "int") set_var(declare->name, (int)val);
+                    else if (final_type == "longlong") set_var(declare->name, (long long)val);
+                    else if (final_type == "float") set_var(declare->name, (float)val);
+                    else if (final_type == "bool") set_var(declare->name, val != 0);
+                    else set_var(declare->name, val);
+                }
+            }
+            // Case C: Math / Number / Bool expression
+            else {
+                double val = 0;
+                string final_type = "int";
+                if (declare->value) {
+                    val = eval(declare->value);
+                    final_type = infer_ast_type(declare->value, val, var_type);
+                }
+                var_type[declare->name] = final_type;
+
+                if (final_type == "int") set_var(declare->name, (int)val);
+                else if (final_type == "longlong") set_var(declare->name, (long long)val);
+                else if (final_type == "float") set_var(declare->name, (float)val);
+                else if (final_type == "bool") set_var(declare->name, val != 0);
+                else set_var(declare->name, val);
+            }
+            break;
+        }
+
+        // 🔹 VARIABLE ASSIGNMENT (x = x + 1)
+        case NodeType::Assign: {
+            auto assign = static_cast<AssignNode*>(node);
+            auto ptr = find_var(assign->name);
+            if (!ptr) {
+                cout << "Error: variable " << assign->name << " not declared\n";
+                return;
+            }
+
+            if (holds_alternative<string>(*ptr)) {
+                if (assign->value && assign->value->type == NodeType::String) {
+                    auto s_node = static_cast<StringNode*>(assign->value);
+                    *ptr = s_node->value;
+                } else if (assign->value && assign->value->type == NodeType::Variable) {
+                    auto v_node = static_cast<VariableNode*>(assign->value);
+                    auto src = find_var(v_node->name);
+                    if (src && holds_alternative<string>(*src)) *ptr = get<string>(*src);
+                }
+            } else {
+                double val = eval(assign->value);
+                if (holds_alternative<int>(*ptr)) *ptr = (int)val;
+                else if (holds_alternative<double>(*ptr)) *ptr = val;
+                else if (holds_alternative<long long>(*ptr)) *ptr = (long long)val;
+                else if (holds_alternative<float>(*ptr)) *ptr = (float)val;
+                else if (holds_alternative<bool>(*ptr)) *ptr = (val != 0);
+                else *ptr = val;
+            }
+            break;
+        }
+
+        // 🔹 OUTPUT (op: x)
+        case NodeType::Output: {
+            auto output = static_cast<OutputNode*>(node);
+            if (!output->expr) break;
+
+            if (output->expr->type == NodeType::String) {
+                auto s_node = static_cast<StringNode*>(output->expr);
+                cout << s_node->value << endl;
+            }
+            else if (output->expr->type == NodeType::Variable) {
+                auto v_node = static_cast<VariableNode*>(output->expr);
+                auto ptr = find_var(v_node->name);
+                if (ptr != nullptr) {
+                    auto &v = *ptr;
+                    if (holds_alternative<int>(v)) cout << get<int>(v) << endl;
+                    else if (holds_alternative<double>(v)) cout << get<double>(v) << endl;
+                    else if (holds_alternative<float>(v)) cout << get<float>(v) << endl;
+                    else if (holds_alternative<long long>(v)) cout << get<long long>(v) << endl;
+                    else if (holds_alternative<bool>(v)) cout << (get<bool>(v) ? "true" : "false") << endl;
+                    else if (holds_alternative<char>(v)) cout << get<char>(v) << endl;
+                    else if (holds_alternative<string>(v)) cout << get<string>(v) << endl;
+                } else {
+                    cout << "Error: variable " << v_node->name << " not declared\n";
+                }
+            }
+            else {
+                cout << eval(output->expr) << endl;
+            }
+            break;
+        }
+
+        // 🔹 INPUT (ip: x)
+        case NodeType::Input: {
+            auto in_node = static_cast<InputNode*>(node);
+            auto ptr = find_var(in_node->name);
+            if (!ptr) {
+                cout << "Error: variable " << in_node->name << " not declared\n";
+                return;
+            }
+            if (holds_alternative<int>(*ptr)) { int x; cin >> x; *ptr = x; }
+            else if (holds_alternative<double>(*ptr)) { double x; cin >> x; *ptr = x; }
+            else if (holds_alternative<long long>(*ptr)) { long long x; cin >> x; *ptr = x; }
+            else if (holds_alternative<float>(*ptr)) { float x; cin >> x; *ptr = x; }
+            else if (holds_alternative<char>(*ptr)) { char x; cin >> x; *ptr = x; }
+            else if (holds_alternative<string>(*ptr)) {
+                string x;
+                cin >> ws;
+                getline(cin, x);
+                *ptr = x;
+            }
+            break;
+        }
+
+        // 🔹 IF / ELSE
+        case NodeType::If: {
+            auto if_node = static_cast<IfNode*>(node);
+            if (eval(if_node->condition) != 0) execute_ast(if_node->body);
+            else if (if_node->elseBody) execute_ast(if_node->elseBody);
+            break;
+        }
+
+        // 🔹 WHILE LOOP
+        case NodeType::While: {
+            auto w_node = static_cast<WhileNode*>(node);
+            scope_stack.push_back({});
+            BlockNode* body_block = (w_node->body && w_node->body->type == NodeType::Block)
+                                    ? static_cast<BlockNode*>(w_node->body) : nullptr;
+
+            while (eval(w_node->condition) != 0) {
+                if (body_block) {
+                    for (auto stmt : body_block->statements) {
+                        execute_ast(stmt);
+                        if (break_flag || continue_flag || function_return_flag) break;
+                    }
+                } else {
+                    execute_ast(w_node->body);
+                }
+                if (break_flag) { break_flag = false; break; }
+                if (continue_flag) continue_flag = false;
+                if (function_return_flag) break;
+            }
+            scope_stack.pop_back();
+            break;
+        }
+
+        // 🔹 FOR LOOP
+        case NodeType::For: {
+            auto f_node = static_cast<ForNode*>(node);
+            scope_stack.push_back({});
+            execute_ast(f_node->init);
+            BlockNode* body_block = (f_node->body && f_node->body->type == NodeType::Block)
+                                    ? static_cast<BlockNode*>(f_node->body) : nullptr;
+
+            while (eval(f_node->cond) != 0) {
+                if (body_block) {
+                    for (auto stmt : body_block->statements) {
+                        execute_ast(stmt);
+                        if (break_flag || continue_flag || function_return_flag) break;
+                    }
+                } else {
+                    execute_ast(f_node->body);
+                }
+                if (break_flag) { break_flag = false; break; }
+                if (continue_flag) continue_flag = false;
+                if (function_return_flag) break;
+                execute_ast(f_node->step);
+            }
+            scope_stack.pop_back();
+            break;
+        }
+
+        // 🔹 BREAK & CONTINUE
+        case NodeType::Break:
+            break_flag = true;
+            break;
+
+        case NodeType::Continue:
+            continue_flag = true;
+            break;
+
+        default:
+            break;
     }
 }
 void execute_line_tokens(vector<string> tokens){
@@ -1134,75 +1361,76 @@ evaluate_typed_value(vector<string>& tokens, int start, const string& type) {
 
 void parsue_line(const vector<string>& lines, string &mode, string &type, string &varname, string &value)
 {
-    mode=""; type=""; varname=""; value="";
+    mode = ""; type = ""; varname = ""; value = "";
+    if (lines.empty()) return;
 
-    for(size_t i=0; i<lines.size(); i++){
+    if (lines[0] == "func:" || lines[0] == "func") {
+        mode = "func";
+        if (lines.size() >= 3) { type = lines[1]; varname = lines[2]; }
+        return;
+    }
+
+    for (size_t i = 0; i < lines.size(); i++) {
         string c = lines[i];
+        if (c == ";") break;
 
-        if(c==";") break;
-if(lines.size() > 0 && lines[0] == "func:"){
-    mode = "func";
-
-    if(lines.size() >= 3){
-        type = lines[1];
-        varname = lines[2];
-    }
-
-    return;
-}
-        // 🔥 MODE
-        if(c=="using:") mode="using";
-         else if(c=="for:") mode="for";
-         else if(c=="cond:") mode="cond";
-         else if(c=="func:") mode="func";
-         else if(c=="return") mode="return";
-   else if(c=="step:") mode="step";
-          else if(c=="while:") mode="while";
-        else if(c=="let:") mode="let";
-        else if(c=="op:") mode="op";
-        else if(c=="ip:") mode="ip";
-        else if(c=="if:") mode="if";
-       else if(c=="elif:" ){
-    mode = "elif";
-}
-       else if(c=="else:" || c=="else") mode="else";
-          else if(c=="break") mode="break";
-          else if(c=="continue") mode="continue";
-        // 🔥 TYPE (ONLY for let)
-       // NEW: let: int x
-else if(mode=="let")
-{
-    if(i == 1)
-    {
-        varname = c;
-
-        for(int j=i+1;j<lines.size();j++)
-        {
-            if(lines[j] == "=")
-            {
-                type = infer_type(lines[j+1]);
-                break;
-            }
-        }
-    }
-}
-        // 🔥 ASSIGNMENT
-        else if(c=="="){
-            if(mode != "let" && i>0){
-                varname = lines[i-1];
-            }
-            if(i+1 < lines.size()){
+        // 1. Check '=' assignment
+        if (c == "=") {
+            if (mode != "let" && i > 0) varname = lines[i-1];
+            
+            if (i + 1 < lines.size()) {
                 value = lines[i+1];
+                // 🔥 Auto-infer type from expression if no manual type was given
+                if (mode == "let" && type == "") {
+                    type = infer_expression_type(lines, i + 1, (int)lines.size() - 1, var_type);
+                }
             }
-            if(mode=="") mode="assign";
+            if (mode == "") mode = "assign";
+            continue; 
         }
 
-        // 🔥 SIMPLE MODES
-        else if(mode=="using" || mode=="op" || mode=="ip"){
-            varname = c;
+        // 2. Mode Flags
+        if (c == "using:") { mode = "using"; continue; }
+        if (c == "for:") { mode = "for"; continue; }
+        if (c == "cond:") { mode = "cond"; continue; }
+        if (c == "return") { mode = "return"; continue; }
+        if (c == "step:") { mode = "step"; continue; }
+        if (c == "while:") { mode = "while"; continue; }
+        if (c == "let:") { mode = "let"; continue; }
+        if (c == "op:") { mode = "op"; continue; }
+        if (c == "ip:") { mode = "ip"; continue; }
+        if (c == "if:") { mode = "if"; continue; }
+        if (c == "elif:") { mode = "elif"; continue; }
+        if (c == "else:" || c == "else") { mode = "else"; continue; }
+        if (c == "break") { mode = "break"; continue; }
+        if (c == "continue") { mode = "continue"; continue; }
+
+        // 3. Extract type and varname for 'let:'
+        // 3. Extract type and varname for 'let:'
+        if (mode == "let") {
+            if (varname == "") {
+                bool is_type_keyword = (
+                    c == "int" || c == "double" || c == "float" ||
+                    c == "longlong" || c == "char" || c == "string" ||
+                    c == "bool" || c == "auto"
+                );
+
+                // Manual type: let: int x = 100
+                if (is_type_keyword && i + 1 < lines.size()) {
+                    type = (c == "auto") ? "" : c;
+                    varname = lines[i+1];
+                    i++; 
+                } else {
+                    // Auto type: let: x = 100
+                    varname = c; 
+                }
+            }
+        }
+        else if (mode == "using" || mode == "op" || mode == "ip") {
+            if (varname == "") varname = c;
         }
     }
-} 
+}
 //expression evaluator//
 double evaluate_expression(
     vector<string>& tokens,
@@ -1349,18 +1577,24 @@ if(type == "bool"){
     // fallback
     return val;
 }
-variant<int,double,float,long long,char,string,bool>* find_var(string name){
-    for(int i = scope_stack.size()-1; i >= 0; i--){
-        if(scope_stack[i].count(name))
-            return &scope_stack[i][name];
+int scope_floor = 0; // 0 = globals visible ([&]), >0 = isolated local scope ([])
+
+// ✅ 1 Hash Lookup + Zero String Copy
+variant<int,double,float,long long,char,string,bool>* find_var(const string& name){
+    for(int i = (int)scope_stack.size() - 1; i >= scope_floor; i--){
+        auto it = scope_stack[i].find(name);
+        if(it != scope_stack[i].end())
+            return &(it->second);
     }
     return nullptr;
 }
 
-void set_var(string name, variant<int,double,float,long long,char,string,bool> value){
-    for(int i = scope_stack.size()-1; i >= 0; i--){
-        if(scope_stack[i].count(name)){
-            scope_stack[i][name] = value;
+// ✅ 1 Hash Lookup + Zero String Copy
+void set_var(const string& name, const variant<int,double,float,long long,char,string,bool>& value){
+    for(int i = (int)scope_stack.size() - 1; i >= scope_floor; i--){
+        auto it = scope_stack[i].find(name);
+        if(it != scope_stack[i].end()){
+            it->second = value;
             return;
         }
     }
@@ -1370,6 +1604,25 @@ string evaluate_arg(vector<string> arg_tokens){
     arg_tokens = resolve_user_func_calls(arg_tokens, 0, arg_tokens.size()-1);
     double val = evaluate_expression(arg_tokens, 0, arg_tokens.size()-1);
     return to_string(val);
+}
+// ✅ Calls find_var() only ONCE
+double get_number(const string& s){
+    if(auto ptr = find_var(s)){
+        auto &v = *ptr;
+        if(holds_alternative<int>(v)) return get<int>(v);
+        if(holds_alternative<double>(v)) return get<double>(v);
+        if(holds_alternative<float>(v)) return get<float>(v);
+        if(holds_alternative<long long>(v)) return (double)get<long long>(v);
+        if(holds_alternative<bool>(v)) return get<bool>(v) ? 1.0 : 0.0;
+        if(holds_alternative<char>(v)) return (double)get<char>(v);
+    }
+
+    if(is_number(s)){
+        return safe_stod(s);
+    }
+
+    cout << "Error: invalid token in expression: " << s << endl;
+    throw runtime_error("STOP");
 }
 vector<string> resolve_user_func_calls(vector<string> tokens, int start, int end){
     vector<string> out;
@@ -2132,102 +2385,129 @@ break;  // 🔥 VERY IMPORTANT
     return i;
 }
 };
-int main()
+// 👇 Complete, fixed main() function
+int main(int argc, char* argv[]) 
 {
     intre o1;
     o1.scope_stack.push_back({});
     o1.init_math_lib();
 
     string filename;
-    cout << "Enter file name (without extension): ";
-    cin >> filename;
+    if (argc > 1) {
+        filename = argv[1]; 
+    } else {
+        cout << "Enter file name (without extension): ";
+        cin >> filename;
+        filename += ".agd";
+    }
 
-    filename += ".agd";
-
-    // 🔥 Always load file
     o1.load_from_file(filename);
 
-    // 🔥 If still empty → tell user and exit
     if(o1.full_code.empty()){
         cout << "File is empty. Please write code in " << filename << " and run again.\n";
         return 0;
     }
-o1.build_blocks(o1.full_code);
 
-for(int i = 0; i < o1.full_code.size(); i++){
-    o1.tokenize(o1.full_code[i]);
+    o1.build_blocks(o1.full_code);
+    
+    // 🔥 TOGGLE SWITCH: Set to 'true' to use AST, 'false' to use String Engine
+    bool USE_AST_ENGINE = true ;
 
-    string mode="", type="", varname="", value="";
-    o1.parsue_line(o1.order, mode, type, varname, value);
+    if (USE_AST_ENGINE) {
+        // 1. Gather all tokens
+        vector<string> global_tokens;
+        for (string line : o1.full_code) {
+            o1.tokenize(line);
+            for (string token : o1.order) global_tokens.push_back(token);
+        }
 
-    if(mode == "func"){
-        o1.register_function(i);
-        int end = o1.find_block_end(i);
-        if(end != -1) i = end;
+        // 2. Parse the AST
+        ASTParser parser;
+        ProgramNode* ast_root = parser.parseProgram(global_tokens);
+
+        if (!ast_root) {
+            cout << "Syntax Error: Failed to parse AST." << endl;
+            return 0;
+        }
+
+        // 3. Compile AST -> Standalone Bytecode Image
+        BytecodeCompiler bc_compiler;
+        if (!bc_compiler.compileProgram(ast_root)) {
+            cout << "Compilation aborted due to errors.\n";
+            return 0;
+        }
+
+        // 🔥 PROVE IT IS A REAL VM: Destroy the AST before execution even starts!
+        o1.free_ast(ast_root);
+        ast_root = nullptr;
+
+        cout << "\n[SYSTEM] AST destroyed. Running 100% on AGADO VIRTUAL MACHINE ("
+             << bc_compiler.code.size() << " opcodes, "
+             << bc_compiler.funcs.size() << " compiled functions)...\n";
+
+        BytecodeVM vm;
+        auto t1 = chrono::high_resolution_clock::now();
+        vm.execute(bc_compiler);
+        auto t2 = chrono::high_resolution_clock::now();
+
+        double ms = chrono::duration<double, milli>(t2 - t1).count();
+        cout << "[BENCHMARK] Real VM Execution Time: " << ms << " ms\n";
     }
-}
+    else {
+        cout << "\n[SYSTEM] Executing via OLD String Engine...\n";
+        
+        // 1. Register Functions
+        for(int i = 0; i < o1.full_code.size(); i++){
+            o1.tokenize(o1.full_code[i]);
+            string mode="", type="", varname="", value="";
+            o1.parsue_line(o1.order, mode, type, varname, value);
 
-    // 🔥 Execute directly
- for(int i = 0; i < o1.full_code.size(); i++)
-{
-    o1.tokenize(o1.full_code[i]);
-    o1.lines = o1.order;
+            if(mode == "func"){
+                o1.register_function(i);
+                int end = o1.find_block_end(i);
+                if(end != -1) i = end;
+            }
+        }
 
-    string mode="", type="", varname="", value="";
-    o1.parsue_line(o1.order, mode, type, varname, value);
+        // 2. Execute Line by Line
+        for(int i = 0; i < o1.full_code.size(); i++){
+            o1.tokenize(o1.full_code[i]);
+            o1.lines = o1.order;
+            string mode="", type="", varname="", value="";
+            o1.parsue_line(o1.order, mode, type, varname, value);
 
-  if(mode == "if"){
-    i = o1.execute_if_chain(i);
-
-    // 🔥 STOP if return happened
-    if(o1.function_return_flag){
-        break;
+            if(mode == "if"){
+                i = o1.execute_if_chain(i);
+                if(o1.function_return_flag) break;
+                continue;
+            }
+            else if(mode == "func"){
+                int end = o1.find_block_end(i);
+                if(end != -1) i = end;
+                continue;
+            }
+            else if(mode == "else" || mode == "elif"){
+                int end = o1.find_block_end(i);
+                if(end != -1) i = end;
+                continue;
+            }
+            else if(mode == "for"){
+                int end = o1.execute_for_block(i);
+                if(o1.function_return_flag) break;
+                if(end != -1) i = end;
+                continue;
+            }
+            else if(mode == "while"){
+                int end = o1.execute_while_block(i);
+                if(o1.function_return_flag) break;
+                if(end != -1) i = end;
+                continue;
+            }
+            else{
+                o1.execute_line(o1.full_code[i]);
+            }
+        }
     }
 
-    continue;
-}
-else if(mode == "func"){
-    int end = o1.find_block_end(i);
-
-    // 🔥 SKIP ENTIRE FUNCTION BLOCK SAFELY
-    if(end != -1){
-        i = end;
-    } else {
-        cout << "Error: function block not closed properly\n";
-        return 0;
-    }
-
-    continue;
-}
-    else if(mode == "else" || mode == "elif"){
-        int end = o1.find_block_end(i);
-        if(end != -1) i = end;
-        continue;
-    }
-
-   else if(mode == "for"){
-    int end = o1.execute_for_block(i);
-
-    if(o1.function_return_flag){
-        break;
-    }
-    if(end != -1) i = end;
-    continue;
-}
-    else if(mode == "while"){
-    int end = o1.execute_while_block(i);
-
-    if(o1.function_return_flag){
-        break;
-    }
-
-    if(end != -1) i = end;
-    continue;
-}
-
-    else{
-        o1.execute_line(o1.full_code[i]);
-    }
-}
     return 0;
 }
