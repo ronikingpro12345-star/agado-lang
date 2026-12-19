@@ -3,7 +3,8 @@
   "publisher": "ronikingpro12345",
   "displayName": "AGD Language",
   "description": "Syntax highlighting and language support for the Agado (.agd) programming language",
-  "version": "0.0.2",
+  "version": "0.0.3",
+  "icon": "icons/agd-icon.png",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -16,7 +17,11 @@
         "id": "agd",
         "aliases": ["AGD", "agd", "Agado"],
         "extensions": [".agd"],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/agd-light.svg",
+          "dark": "./icons/agd-dark.svg"
+        }
       }
     ],
     "grammars": [

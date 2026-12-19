@@ -1,4 +1,7 @@
-# Agado Programming Language (`.agd`)
+<h1>
+  <img src="agd-language/icons/agd-dark.svg" width="32" align="absmiddle" alt="Agado Logo">
+  Agado Programming Language (<code>.agd</code>)
+</h1>
 
 > **A fast, custom-built programming language powered by a C++20 direct-threaded bytecode virtual machine, flat-array ARC memory pools, V8-style object shapes, a lazy module linker, and a native Win32 GUI backend.**
 
