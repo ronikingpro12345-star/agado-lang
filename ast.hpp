@@ -4,197 +4,213 @@
 
 using namespace std;
 
-//====================
-// AST NODES
-//====================
 enum class NodeType {
-    Program, Block, Declare, Assign, Output, Input, 
-    Binary, Unary, Number, String, Bool, Variable, 
-    If, While, For, Function, Call, Return, Break, Continue, Using
+    Program, Block, Using, Import, Function, Return, Call,
+    Declare, Assign, Output, Input, If, While, For,
+    Break, Continue, Binary, Unary, Number, Bool, String, Variable,
+    ListLiteral, ListIndex, ListAssign, ObjectNew
 };
 
 struct ASTNode {
     NodeType type;
-    ASTNode(NodeType t) : type(t) {}
     virtual ~ASTNode() = default;
-    virtual string getType() const = 0;
+    virtual string getType() const { return "ASTNode"; }
 };
 
-struct StatementNode : ASTNode {
-    StatementNode(NodeType t) : ASTNode(t) {}
+struct StatementNode : ASTNode {};
+
+struct ProgramNode : ASTNode {
+    vector<StatementNode*> statements;
+    ProgramNode() { type = NodeType::Program; }
 };
 
-// --- Literals ---
+struct BlockNode : StatementNode {
+    vector<StatementNode*> statements;
+    BlockNode() { type = NodeType::Block; }
+};
+
+// Supports `using: algorithum`, `using: algorithum as;`, AND `using: algorithum as inrgngf`
+struct UsingNode : StatementNode {
+    string libName;
+    string alias;
+    UsingNode(string n, string a = "") : libName(n), alias(a) {
+        type = NodeType::Using;
+    }
+};
+
+// Supports `import: "physics";`, `import: "engine/vec";`, `import: "../dsu" as d;`
+struct ImportNode : StatementNode {
+    string path;
+    string alias;
+    ImportNode(string p, string a) : path(std::move(p)), alias(std::move(a)) {
+        type = NodeType::Import;
+    }
+};
+
 struct NumberNode : ASTNode {
     double value;
-    NumberNode(double v) : ASTNode(NodeType::Number), value(v) {}
-    string getType() const override { return "Number"; }
-};
-
-struct StringNode : ASTNode {
-    string value;
-    StringNode(string v) : ASTNode(NodeType::String), value(v) {}
-    string getType() const override { return "String"; }
+    bool is_float;
+    NumberNode(double v, bool flt = false) : value(v), is_float(flt) {
+        type = NodeType::Number;
+    }
 };
 
 struct BoolNode : ASTNode {
     bool value;
-    BoolNode(bool v) : ASTNode(NodeType::Bool), value(v) {}
-    string getType() const override { return "Bool"; }
+    BoolNode(bool v) : value(v) { type = NodeType::Bool; }
 };
 
-// --- Variables & Operators ---
+struct StringNode : ASTNode {
+    string value;
+    StringNode(string v) : value(v) { type = NodeType::String; }
+};
+
 struct VariableNode : ASTNode {
     string name;
-    VariableNode(string n) : ASTNode(NodeType::Variable), name(n) {}
-    string getType() const override { return "Variable"; }
+    VariableNode(string n) : name(n) { type = NodeType::Variable; }
+};
+
+struct UnaryNode : ASTNode {
+    string op;
+    ASTNode* child;
+    UnaryNode(string o, ASTNode* c) : op(o), child(c) { type = NodeType::Unary; }
 };
 
 struct BinaryNode : ASTNode {
     string op;
     ASTNode* left;
     ASTNode* right;
-    BinaryNode(string o, ASTNode* l, ASTNode* r)
-        : ASTNode(NodeType::Binary), op(o), left(l), right(r) {}
-    string getType() const override { return "Binary"; }
-};
-
-struct UnaryNode : ASTNode {
-    string op;
-    ASTNode* child;
-    UnaryNode(string o, ASTNode* c)
-        : ASTNode(NodeType::Unary), op(o), child(c) {}
-    string getType() const override { return "Unary"; }
+    BinaryNode(string o, ASTNode* l, ASTNode* r) : op(o), left(l), right(r) {
+        type = NodeType::Binary;
+    }
 };
 
 struct CallNode : StatementNode {
     string name;
     vector<ASTNode*> args;
-
-    CallNode(string n, vector<ASTNode*> a)
-        : StatementNode(NodeType::Call), name(n), args(a) {}
-    string getType() const override { return "CallNode"; }
-};
-
-// --- Statements ---
-struct AssignNode : StatementNode {
-    string name;
-    ASTNode* value;
-    AssignNode(string n, ASTNode* v)
-        : StatementNode(NodeType::Assign), name(n), value(v) {}
-    string getType() const override { return "Assign"; }
+    CallNode(string n, const vector<ASTNode*>& a) : name(n), args(a) {
+        type = NodeType::Call;
+    }
 };
 
 struct DeclareNode : StatementNode {
     string name;
-    ASTNode* value; // Can be nullptr if uninitialized
-    DeclareNode(string n, ASTNode* v)
-        : StatementNode(NodeType::Declare), name(n), value(v) {}
-    string getType() const override { return "Declare"; }
+    ASTNode* value;
+    DeclareNode(string n, ASTNode* v) : name(n), value(v) {
+        type = NodeType::Declare;
+    }
+};
+
+struct AssignNode : StatementNode {
+    string name;
+    ASTNode* value;
+    AssignNode(string n, ASTNode* v) : name(n), value(v) {
+        type = NodeType::Assign;
+    }
 };
 
 struct OutputNode : StatementNode {
-    ASTNode* expr;
-    OutputNode(ASTNode* e)
-        : StatementNode(NodeType::Output), expr(e) {}
-    string getType() const override { return "Output"; }
+    vector<ASTNode*> exprs;
+    OutputNode(const vector<ASTNode*>& e) : exprs(e) { type = NodeType::Output; }
+    OutputNode(ASTNode* e) {
+        type = NodeType::Output;
+        if (e) exprs.push_back(e);
+    }
 };
 
 struct InputNode : StatementNode {
-    string name;
-    InputNode(string n)
-        : StatementNode(NodeType::Input), name(n) {}
-    string getType() const override { return "Input"; }
+    vector<string> names;
+    InputNode(const string& n) {
+        type = NodeType::Input;
+        names.push_back(n);
+    }
+    InputNode(const vector<string>& n) : names(n) {
+        type = NodeType::Input;
+    }
+};
+
+struct ObjectNewNode : public ASTNode {
+    ObjectNewNode() { type = NodeType::ObjectNew; }
 };
 
 struct ReturnNode : StatementNode {
     ASTNode* expr;
-    ReturnNode(ASTNode* e)
-        : StatementNode(NodeType::Return), expr(e) {}
-    string getType() const override { return "Return"; }
+    ReturnNode(ASTNode* e) : expr(e) { type = NodeType::Return; }
 };
 
 struct BreakNode : StatementNode {
-    BreakNode() : StatementNode(NodeType::Break) {}
-    string getType() const override { return "Break"; }
+    BreakNode() { type = NodeType::Break; }
 };
 
 struct ContinueNode : StatementNode {
-    ContinueNode() : StatementNode(NodeType::Continue) {}
-    string getType() const override { return "Continue"; }
-};
-
-struct UsingNode : StatementNode {
-    string libName;
-    UsingNode(string n)
-        : StatementNode(NodeType::Using), libName(n) {}
-    string getType() const override { return "Using"; }
-};
-
-// --- Control Flow ---
-struct BlockNode : StatementNode {
-    vector<StatementNode*> statements;
-    BlockNode() : StatementNode(NodeType::Block) {}
-    string getType() const override { return "Block"; }
+    ContinueNode() { type = NodeType::Continue; }
 };
 
 struct IfNode : StatementNode {
-    ASTNode* condition;
-    BlockNode* body;
-    BlockNode* elseBody; // nullptr if no else
-    IfNode()
-        : StatementNode(NodeType::If), condition(nullptr), body(nullptr), elseBody(nullptr) {}
-    string getType() const override { return "If"; }
+    ASTNode* condition = nullptr;
+    BlockNode* body = nullptr;
+    BlockNode* elseBody = nullptr;
+    IfNode() { type = NodeType::If; }
 };
 
 struct WhileNode : StatementNode {
-    ASTNode* condition;
-    BlockNode* body;
-    WhileNode()
-        : StatementNode(NodeType::While), condition(nullptr), body(nullptr) {}
-    string getType() const override { return "While"; }
+    ASTNode* condition = nullptr;
+    BlockNode* body = nullptr;
+    WhileNode() { type = NodeType::While; }
 };
 
 struct ForNode : StatementNode {
-    StatementNode* init;
-    ASTNode* cond;
-    StatementNode* step;
-    BlockNode* body;
-    ForNode()
-        : StatementNode(NodeType::For), init(nullptr), cond(nullptr), step(nullptr), body(nullptr) {}
-    string getType() const override { return "For"; }
+    StatementNode* init = nullptr;
+    ASTNode* cond = nullptr;
+    StatementNode* step = nullptr;
+    BlockNode* body = nullptr;
+    ForNode() { type = NodeType::For; }
 };
 
 struct FunctionNode : StatementNode {
     string name;
     vector<string> params;
-    vector<bool> is_ref_param;   // true if parameter is &b
-    bool capture_global = false; // false = [], true = [&]
-    BlockNode* body;
-
-    FunctionNode()
-        : StatementNode(NodeType::Function), body(nullptr) {}
-    string getType() const override { return "FunctionNode"; }
+    vector<bool> is_ref_param;
+    bool capture_global = false;
+    BlockNode* body = nullptr;
+    FunctionNode() { type = NodeType::Function; }
 };
 
-struct ProgramNode : ASTNode {
-    vector<StatementNode*> statements;
-    ProgramNode() : ASTNode(NodeType::Program) {}
-    string getType() const override { return "Program"; }
+struct ListLiteralNode : ASTNode {
+    std::vector<ASTNode*> elements;
+    ListLiteralNode(const std::vector<ASTNode*>& elems) : elements(elems) {
+        type = NodeType::ListLiteral;
+    }
 };
 
-//====================
-// PARSER
-//====================
+struct ListIndexNode : ASTNode {
+    std::string name;
+    ASTNode* index;
+    ListIndexNode(const std::string& n, ASTNode* idx) : name(n), index(idx) {
+        type = NodeType::ListIndex;
+    }
+};
+
+struct ListAssignNode : StatementNode {
+    std::string name;
+    ASTNode* index;
+    ASTNode* value;
+    ListAssignNode(const std::string& n, ASTNode* idx, ASTNode* val)
+        : name(n), index(idx), value(val) {
+        type = NodeType::ListAssign;
+    }
+};
+
+// Shared line tokenizer used by main() and BytecodeCompiler
+void tokenizeLine(const string& line, vector<string>& out);
+
 class ASTParser {
 public:
-    ASTNode* parse(vector<string>& tokens, int l, int r);
-    ProgramNode* parseProgram(vector<string>& tokens);
-    StatementNode* parseStatement(vector<string>& tokens);
-    BlockNode* parseBlock(vector<string>& tokens);
-
-private:
-    ASTNode* build(vector<string>& tokens, int l, int r);
-    int precedence(const string& op);
     bool isOperator(const string& s);
+    int precedence(const string& op);
+    ASTNode* parse(vector<string>& tokens, int l, int r);
+    ASTNode* build(vector<string>& tokens, int l, int r);
+    ProgramNode* parseProgram(vector<string>& tokens);
+    BlockNode* parseBlock(vector<string>& tokens);
+    StatementNode* parseStatement(vector<string>& t);
 };

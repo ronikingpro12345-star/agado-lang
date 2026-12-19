@@ -1,0 +1,79 @@
+import: "agdsci" as sci;
+
+func: sigmoid = [](x) {
+    let: v = x;
+    if (v > 20.0) {
+        v = 20.0;
+    }
+    if (v < 0 - 20.0) {
+        v = 0 - 20.0;
+    }
+    return 1.0 / (1.0 + sci.exp(0 - v));
+}
+
+func: relu = [](x) {
+    if (x > 0) {
+        return x;
+    }
+    return 0.0;
+}
+
+func: new_mlp = [](lr) {
+    let: net = struct;
+    net.w11 = 0.85;
+    net.w12 = 0 - 0.72;
+    net.w21 = 0 - 0.64;
+    net.w22 = 0.91;
+    net.bh1 = 0.12;
+    net.bh2 = 0 - 0.15;
+    net.vo1 = 0.75;
+    net.vo2 = 0 - 0.83;
+    net.bo = 0.05;
+    net.lr = lr;
+    return net;
+}
+
+func: forward = [](net, x1, x2) {
+    let: h1 = sigmoid(x1 * net.w11 + x2 * net.w21 + net.bh1);
+    let: h2 = sigmoid(x1 * net.w12 + x2 * net.w22 + net.bh2);
+    let: out = sigmoid(h1 * net.vo1 + h2 * net.vo2 + net.bo);
+    return out;
+}
+
+func: train_step = [](net, x1, x2, target) {
+    let: h1 = sigmoid(x1 * net.w11 + x2 * net.w21 + net.bh1);
+    let: h2 = sigmoid(x1 * net.w12 + x2 * net.w22 + net.bh2);
+    let: out = sigmoid(h1 * net.vo1 + h2 * net.vo2 + net.bo);
+
+    let: err = target - out;
+    let: d_out = err * out * (1.0 - out);
+    let: d_h1 = d_out * net.vo1 * h1 * (1.0 - h1);
+    let: d_h2 = d_out * net.vo2 * h2 * (1.0 - h2);
+    let: lr = net.lr;
+
+    net.vo1 = net.vo1 + lr * d_out * h1;
+    net.vo2 = net.vo2 + lr * d_out * h2;
+    net.bo = net.bo + lr * d_out;
+
+    net.w11 = net.w11 + lr * d_h1 * x1;
+    net.w21 = net.w21 + lr * d_h1 * x2;
+    net.bh1 = net.bh1 + lr * d_h1;
+
+    net.w12 = net.w12 + lr * d_h2 * x1;
+    net.w22 = net.w22 + lr * d_h2 * x2;
+    net.bh2 = net.bh2 + lr * d_h2;
+
+    return err * err;
+}
+
+func: train_xor = [](net, epochs) {
+    let: mse = 0.0;
+    for: 0; 1 (ep < epochs) {
+        let: e0 = train_step(net, 0.0, 0.0, 0.0);
+        let: e1 = train_step(net, 0.0, 1.0, 1.0);
+        let: e2 = train_step(net, 1.0, 0.0, 1.0);
+        let: e3 = train_step(net, 1.0, 1.0, 0.0);
+        mse = (e0 + e1 + e2 + e3) / 4.0;
+    }
+    return mse;
+}

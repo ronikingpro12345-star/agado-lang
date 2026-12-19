@@ -1,0 +1,125 @@
+using: math as m;
+
+let: N = 10000;
+let: LOG = 14;
+
+list: adj = [];
+list: depth = [];
+list: up = [];
+list: pow2 = [];
+
+// 1. Recursive DFS: sets depth[u] and immediate parent up[u][0]
+func: dfs = [&](u, p, d) {
+    depth[u] = d;
+    up[u * LOG] = p;
+
+    let: nbrs = adj[u];
+    let: deg = nbrs.size();
+    for: 0; 1 (i < deg) {
+        let: v = nbrs[i];
+        if (v != p) {
+            dfs(v, u, d + 1);
+        }
+    }
+}
+
+// 2. Build: runs DFS + fills O(N log N) binary lifting table
+func: build = [&](root) {
+    depth.resize(N);
+    up.resize(N * LOG);
+
+    pow2.clear();
+    let: p2 = 1;
+    for: 0; 1 (j < LOG) {
+        pow2.push(p2);
+        p2 = p2 * 2;
+    }
+
+    // Root's parent is itself so overshooting stays at root
+    dfs(root, root, 0);
+
+    for: 1; 1 (j < LOG) {
+        let: prev = j - 1;
+        for: 0; 1 (u < N) {
+            let: mid = up[u * LOG + prev];
+            up[u * LOG + j] = up[mid * LOG + prev];
+        }
+    }
+}
+
+// 3. LCA Query: O(log N) binary lifting
+func: lca = [&](u, v) {
+    if (depth[u] < depth[v]) {
+        let: tmp = u;
+        u = v;
+        v = tmp;
+    }
+
+    // Step 1: Lift u up to match depth[v]
+    let: diff = depth[u] - depth[v];
+    for: LOG - 1; -1 (j >= 0) {
+        let: step = pow2[j];
+        if (diff >= step) {
+            u = up[u * LOG + j];
+            diff = diff - step;
+        }
+    }
+
+    if (u == v) {
+        return u;
+    }
+
+    // Step 2: Lift both until just below their LCA
+    for: LOG - 1; -1 (j >= 0) {
+        let: nu = up[u * LOG + j];
+        let: nv = up[v * LOG + j];
+        if (nu != nv) {
+            u = nu;
+            v = nv;
+        }
+    }
+
+    return up[u * LOG];
+}
+
+// --- Tree Setup: 0-indexed balanced binary tree (10,000 nodes, depth 13) ---
+for: 0; 1 (i < N) {
+    list: row = [];
+    adj.push(row);
+}
+
+for: 1; 1 (i < N) {
+    let: par = m.floor((i - 1) / 2);
+    let: r1 = adj[par];
+    r1.push(i);
+    let: r2 = adj[i];
+    r2.push(par);
+}
+
+// --- Run Build (DFS + 140,000 DP states) ---
+build(0);
+
+// --- Sanity Checks ---
+op: "LCA(3, 4) =", lca(3, 4), "(expected 1)";
+op: "LCA(7, 10) =", lca(7, 10), "(expected 1)";
+op: "LCA(15, 16) =", lca(15, 16), "(expected 7)";
+op: "LCA(15, 30) =", lca(15, 30), "(expected 0)";
+
+// --- Speed Benchmark: 50,000 LCA Queries ---
+let: Q = 50000;
+let: seed = 123456;
+let: checksum = 0;
+
+for: 0; 1 (q < Q) {
+    let: s1 = seed * 48271 + 13;
+    seed = s1 - m.floor(s1 / 1000003) * 1000003;
+    let: u = seed - m.floor(seed / N) * N;
+
+    let: s2 = seed * 48271 + 13;
+    seed = s2 - m.floor(s2 / 1000003) * 1000003;
+    let: v = seed - m.floor(seed / N) * N;
+
+    checksum = checksum + lca(u, v);
+}
+
+op: "Completed", Q, "LCA queries on", N, "nodes | Checksum:", checksum;

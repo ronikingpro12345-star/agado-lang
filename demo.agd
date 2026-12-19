@@ -1,0 +1,87 @@
+import: "lib/agnum" as np;
+import: "lib/agphy" as phy;
+
+op: "=== 1. AGNUM (MINI-NUMPY) TEST ===";
+
+
+let: X = np.from_list(2, 3, [
+    1.0, (-2.0), 3.0,
+    (-1.0), 4.0, 0.5
+]);
+
+let: W1 = np.from_list(3, 3, [
+    2.0, (-1.0), 0.5,
+    1.0,  3.0, (-2.0),
+    0.5,  0.5,  1.0
+]);
+
+let: B1 = np.from_list(2, 3, [
+    0.5, 0.5, 0.5,
+    0.5, 0.5, 0.5
+]);
+
+let: W2 = np.from_list(3, 2, [
+    1.0, (-0.5),
+    0.5,  1.0,
+    2.0,  0.25
+]);
+
+let: H = np.relu(np.add(np.matmul(X, W1), B1));
+let: Y = np.matmul(H, W2);
+
+op: "Hidden Layer (ReLU):";
+np.print_mat(H);
+op: "Output Layer Y:";
+np.print_mat(Y);
+op: "Transpose(Y):";
+np.print_mat(np.transpose(Y));
+
+list: v = [3.0, 4.0, 12.0];
+op: "Vector Norm:", np.norm(v), "Mean:", np.mean(v), "Var:", np.variance(v);
+op: "AgNum PI:", np.PI;
+
+op: "";
+op: "=== 2. AGPHY (MINI-PYGAME 2D ENGINE) TEST ===";
+
+let: arena = phy.create_world(24, 10, 9.8, 0.92);
+
+let: p1 = phy.create_body("Alpha", 3.0,  2.0,  11.0,  0.0, 1.2, 2.0, "@");
+let: p2 = phy.create_body("Beta",  20.0, 2.0, (-9.0), 1.0, 1.2, 1.5, "O");
+let: p3 = phy.create_body("Gamma", 11.0, 7.0,   2.0, (-8.0), 1.2, 3.0, "*");
+
+phy.add_body(arena, p1);
+phy.add_body(arena, p2);
+phy.add_body(arena, p3);
+
+op: "Frame 0 | KE:", phy.kinetic_energy(arena);
+phy.render(arena);
+
+// Simulate 120 frames at dt = 0.04s
+for: 0; 1 (t < 120) {
+    phy.step(arena, 0.04);
+}
+
+op: "Frame 120 | Collisions:", arena.collisions, "| KE:", phy.kinetic_energy(arena);
+phy.render(arena);
+
+op: "";
+op: "=== 3. COMBINED STRESS BENCHMARK ===";
+
+let: I4 = np.eye(4);
+let: M4 = np.from_list(4, 4, [
+    1.1, 0.2, 0.0, 0.1,
+    0.0, 1.0, 0.3, 0.0,
+    0.2, 0.0, 0.9, 0.1,
+    0.0, 0.1, 0.0, 1.05
+]);
+
+let: acc_mat = I4;
+for: 0; 1 (k < 500) {
+    acc_mat = np.matmul(acc_mat, M4);
+}
+op: "500x MatMul(4x4) finished. Top-left cell:", acc_mat.data;
+
+for: 0; 1 (t < 2000) {
+    phy.step(arena, 0.01);
+}
+op: "2000 more physics ticks | Total Ticks:", arena.ticks, "| Total Collisions:", arena.collisions;

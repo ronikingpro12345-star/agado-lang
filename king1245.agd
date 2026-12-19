@@ -1,5 +1,88 @@
 using: ioput;
-let:  x = 100;
-ip: x;
-x = x+1;
-op: x;
+using: gui as g;
+import: "lib/agd_gui" as ui;
+
+let: clicks = 0;
+let: color_idx = 0;
+let: label_clicks = "Clicks: 0";
+let: label_rad = "Radius: 60";
+
+func: on_add = [&](self) {
+    clicks = clicks + 1;
+    color_idx = color_idx + 1;
+    if (color_idx >= 3) {
+        color_idx = 0;
+    }
+    label_clicks = "Clicks: " + clicks;
+}
+
+func: on_reset = [&](self) {
+    clicks = 0;
+    color_idx = 0;
+    label_clicks = "Clicks: 0";
+}
+
+func: on_quit = [&](self) {
+    g.close();
+}
+
+let: btn_add = ui.make_button(36, 76, 180, 40, "+1 Count & Color", on_add);
+let: btn_reset = ui.make_button(36, 130, 180, 40, "Reset", on_reset);
+let: btn_quit = ui.make_button(36, 370, 180, 40, "Quit (Esc)", on_quit);
+let: rad_slider = ui.make_slider(36, 245, 180, 15, 110, 60);
+
+g.window("Agado Native GUI", 720, 450);
+
+while (g.is_open() == true) {
+    g.poll();
+
+    if (g.key_down(27) == true) {
+        g.close();
+    }
+
+    let: mx = g.mouse_x();
+    let: my = g.mouse_y();
+    let: down = g.mouse_down();
+    let: clicked = g.mouse_clicked();
+
+    ui.update_button(btn_add, mx, my, down, clicked);
+    ui.update_button(btn_reset, mx, my, down, clicked);
+    ui.update_button(btn_quit, mx, my, down, clicked);
+
+    let: changed = ui.update_slider(rad_slider, mx, my, down, clicked);
+    if (changed == 1) {
+        label_rad = "Radius: " + rad_slider.val;
+    }
+
+    g.clear(18, 20, 28);
+    ui.draw_panel(20, 20, 212, 410, "Controls (AGD Widgets)");
+    ui.draw_panel(252, 20, 448, 410, "Live Canvas");
+
+    ui.draw_button(btn_add);
+    ui.draw_button(btn_reset);
+    ui.draw_button(btn_quit);
+    g.text(36, 208, label_rad, 15, 220, 226, 240);
+    ui.draw_slider(rad_slider);
+    g.text(36, 290, label_clicks, 18, 120, 220, 160);
+
+    g.line(476, 70, 476, 390, 1, 45, 52, 70);
+    g.line(280, 230, 672, 230, 1, 45, 52, 70);
+
+    let: cr = 88;
+    let: cg = 166;
+    let: cb = 255;
+    if (color_idx == 1) {
+        cr = 80;
+        cg = 215;
+        cb = 140;
+    }
+    if (color_idx == 2) {
+        cr = 245;
+        cg = 120;
+        cb = 110;
+    }
+    g.circle(476, 230, rad_slider.val, cr, cg, cb);
+
+    g.present();
+    g.sleep_ms(16);
+}

@@ -1,0 +1,88 @@
+using: math as m;
+
+func: zeros = [](r, c) {
+    let: mat = struct;
+    mat.rows = r;
+    mat.cols = c;
+    list: data = [];
+    let: total = r * c;
+    for: 0; 1 (i < total) {
+        data.push(0.0);
+    }
+    mat.data = data;
+    return mat;
+}
+
+func: from_list = [](r, c, vals) {
+    let: mat = struct;
+    mat.rows = r;
+    mat.cols = c;
+    mat.data = vals.clone();
+    return mat;
+}
+
+func: eye = [](n) {
+    let: mat = zeros(n, n);
+    let: d = mat.data;
+    for: 0; 1 (i < n) {
+        d[i * n + i] = 1.0;
+    }
+    return mat;
+}
+
+func: mat_get = [](a, r, c) {
+    let: d = a.data;
+    return d[r * a.cols + c];
+}
+
+func: mat_set = [](a, r, c, v) {
+    let: d = a.data;
+    d[r * a.cols + c] = v;
+}
+
+func: dot = [](u, v) {
+    let: n = u.size();
+    let: s = 0.0;
+    for: 0; 1 (i < n) {
+        s = s + u[i] * v[i];
+    }
+    return s;
+}
+
+func: norm = [](u) {
+    return m.sqrt(dot(u, u));
+}
+
+func: mat_mul = [](a, b) {
+    let: out = zeros(a.rows, b.cols);
+    let: ad = a.data;
+    let: bd = b.data;
+    let: od = out.data;
+    let: ac = a.cols;
+    let: bc = b.cols;
+    let: ar = a.rows;
+    for: 0; 1 (i < ar) {
+        for: 0; 1 (j < bc) {
+            let: acc = 0.0;
+            for: 0; 1 (k < ac) {
+                acc = acc + ad[i * ac + k] * bd[k * bc + j];
+            }
+            od[i * bc + j] = acc;
+        }
+    }
+    return out;
+}
+
+func: transpose = [](a) {
+    let: out = zeros(a.cols, a.rows);
+    let: ad = a.data;
+    let: od = out.data;
+    let: ar = a.rows;
+    let: ac = a.cols;
+    for: 0; 1 (i < ar) {
+        for: 0; 1 (j < ac) {
+            od[j * ar + i] = ad[i * ac + j];
+        }
+    }
+    return out;
+}

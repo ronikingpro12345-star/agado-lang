@@ -2,22 +2,86 @@
   "scopeName": "source.agd",
   "fileTypes": ["agd"],
   "patterns": [
-   {
-  "name": "keyword.control.agd",
-  "match": "\\b(using|let|if|elif|else|for|while|break|continue|op|ip|cond|step|func|return|ss|checkpoint|rollback):?"
-},
+    {
+      "name": "comment.line.double-slash.agd",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double.agd",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.agd",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.agd",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.agd",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "\\b(func:?)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "storage.type.function.agd" },
+        "2": { "name": "entity.name.function.agd" }
+      }
+    },
+    {
+      "name": "keyword.control.import.agd",
+      "match": "\\b(using|import):|\\bas\\b"
+    },
+    {
+      "name": "keyword.control.agd",
+      "match": "\\b(for|while):|\\b(if|for|while|break|continue|return)\\b"
+    },
+    {
+      "name": "support.function.builtin.agd",
+      "match": "\\b(op|ip):"
+    },
     {
       "name": "storage.type.agd",
-      "match": "\\b(int|double|float|longlong|char|bool|string|void)\\b"
+      "match": "\\b(let|list):|\\bstruct\\b"
+    },
+    {
+      "name": "storage.type.primitive.agd",
+      "match": "\\b(int|double|float|longlong|char|bool|string)\\b"
+    },
+    {
+      "name": "support.class.builtin.agd",
+      "match": "\\b(ioput|math|algo|algorithum|algorithumn|algorithm|gui)\\b"
+    },
+    {
+      "name": "constant.language.boolean.agd",
+      "match": "\\b(true|false)\\b"
+    },
+    {
+      "name": "support.function.agd",
+      "match": "\\b(window|is_open|poll|clear|rect|rect_outline|round_rect|line|circle|text|present|mouse_x|mouse_y|mouse_down|mouse_clicked|key_down|last_key|sleep_ms|close|add|sub|mul|div|sq|sqrt|abs|round|ceil|floor|max|min|gcd|lcm|list|stack|pq|max_pq|min_pq|priority_queue|map|dict|sort|sort_desc|reverse|binary_search|lower_bound|upper_bound|sum|count|find|swap|emplace|emplace_back|push_back|emplace_front|push_front|size|length|pop_back|pop_front|front|back|at|get|set|put|erase|remove|empty|contains|has|resize|insert|clone|copy|push|pop|top|peek|keys|values)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.function.agd",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\()"
+    },
+    {
+      "name": "variable.other.property.agd",
+      "match": "(?<=\\.)[A-Za-z_][A-Za-z0-9_]*\\b(?!\\s*\\()"
     },
     {
       "name": "constant.numeric.agd",
       "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
     },
     {
-      "name": "string.quoted.double.agd",
-      "begin": "\"",
-      "end": "\""
-    } 
+      "name": "keyword.operator.agd",
+      "match": "(\\*\\*|==|!=|<=|>=|&&|\\|\\||::|[+\\-*/<>=!&])"
+    }
   ]
 }

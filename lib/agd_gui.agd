@@ -1,0 +1,103 @@
+using: gui as g;
+using: math as m;
+
+func: make_button = [](x, y, w, h, label, cb) {
+    let: b = struct;
+    b.x = x;
+    b.y = y;
+    b.w = w;
+    b.h = h;
+    b.label = label;
+    b.hovered = 0;
+    b.pressed = 0;
+    b.on_click = cb;
+    return b;
+}
+
+func: update_button = [](b, mx, my, down, clicked) {
+    b.hovered = 0;
+    b.pressed = 0;
+    if ((mx >= b.x) && (mx <= b.x + b.w) && (my >= b.y) && (my <= b.y + b.h)) {
+        b.hovered = 1;
+        if (down == true) {
+            b.pressed = 1;
+        }
+        if (clicked == true) {
+            b.on_click();
+        }
+    }
+}
+
+func: draw_button = [](b) {
+    let: r = 52;
+    let: gr = 92;
+    let: bl = 168;
+    if (b.hovered == 1) {
+        r = 74;
+        gr = 124;
+        bl = 214;
+    }
+    if (b.pressed == 1) {
+        r = 38;
+        gr = 70;
+        bl = 135;
+    }
+    g.round_rect(b.x, b.y, b.w, b.h, 8, r, gr, bl);
+    g.rect_outline(b.x, b.y, b.w, b.h, 1, 130, 175, 245);
+    g.text(b.x + 16, b.y + 11, b.label, 16, 255, 255, 255);
+}
+
+func: make_slider = [](x, y, w, min_v, max_v, val) {
+    let: s = struct;
+    s.x = x;
+    s.y = y;
+    s.w = w;
+    s.min_v = min_v;
+    s.max_v = max_v;
+    s.val = val;
+    s.dragging = 0;
+    return s;
+}
+
+func: update_slider = [](s, mx, my, down, clicked) {
+    let: changed = 0;
+    if (down == false) {
+        s.dragging = 0;
+    }
+    if (clicked == true) {
+        if ((mx >= s.x - 10) && (mx <= s.x + s.w + 10) && (my >= s.y - 14) && (my <= s.y + 14)) {
+            s.dragging = 1;
+        }
+    }
+    if (s.dragging == 1) {
+        let: rel = mx - s.x;
+        if (rel < 0) {
+            rel = 0;
+        }
+        if (rel > s.w) {
+            rel = s.w;
+        }
+        let: nval = m.round(s.min_v + (rel * (s.max_v - s.min_v)) / s.w);
+        if (nval != s.val) {
+            s.val = nval;
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
+func: draw_slider = [](s) {
+    let: ratio = (s.val - s.min_v) / (s.max_v - s.min_v);
+    let: fill_w = m.round(ratio * s.w);
+    g.round_rect(s.x, s.y - 3, s.w, 6, 3, 65, 70, 88);
+    if (fill_w > 0) {
+        g.round_rect(s.x, s.y - 3, fill_w, 6, 3, 88, 166, 255);
+    }
+    g.circle(s.x + fill_w, s.y, 9, 235, 242, 255);
+}
+
+func: draw_panel = [](x, y, w, h, title) {
+    g.round_rect(x, y, w, h, 10, 30, 34, 46);
+    g.rect_outline(x, y, w, h, 1, 58, 66, 88);
+    g.text(x + 16, y + 12, title, 15, 175, 190, 220);
+}

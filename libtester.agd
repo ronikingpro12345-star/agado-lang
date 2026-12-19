@@ -1,0 +1,17 @@
+import: "lib/agdchess" as chess;
+
+chess.init_tool();
+let: b = chess.new_board();
+op: "1_BOARD_OK";
+
+let: ms = chess.gen_pseudo_moves(b, 1, 15, 0 - 1, 0);
+op: "2_GEN_OK", ms.size();
+
+let: chk = chess.is_attacked(b, 60, 0 - 1);
+op: "3_ATK_OK", chk;
+
+let: ncr = chess.update_cr(15, 60, 62);
+op: "4_CR_OK", ncr;
+
+let: p2 = chess.perft(b, 2, 1, 15, 0 - 1);
+op: "5_PERFT2_OK", p2;

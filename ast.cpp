@@ -4,6 +4,162 @@
 
 using namespace std;
 
+void tokenizeLine(const string& line, vector<string>& out) {
+    string temp = "";
+
+    for (size_t i = 0; i < line.size(); i++) {
+        char c = line[i];
+
+        // Skip // line comments
+        if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+            break;
+        }
+
+        // Whitespace (space, tab, Windows CR)
+        if (c == ' ' || c == '\t' || c == '\r') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+            continue;
+        }
+
+        // String literal (with escape support)
+        if (c == '"') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+
+            string str = "";
+            i++;
+
+            while (i < line.size()) {
+                if (line[i] == '\\' && i + 1 < line.size()) {
+                    if (line[i + 1] == 'n') str += '\n';
+                    else if (line[i + 1] == 't') str += '\t';
+                    else if (line[i + 1] == '"') str += '"';
+                    else str += line[i + 1];
+                    i += 2;
+                    continue;
+                }
+
+                if (line[i] == '"') break;
+
+                str += line[i];
+                i++;
+            }
+
+            out.push_back("\"" + str + "\"");
+            continue;
+        }
+
+        // Dot (supports 3.14 decimals, x.method(), and mod.func() calls)
+        if (c == '.') {
+            temp += c;
+            continue;
+        }
+
+        if (c == '-' && (i == 0 || line[i - 1] == '(' || line[i - 1] == '=')) {
+            temp += c;
+            continue;
+        }
+
+        if (c == '\'') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+
+            string ch = "";
+            ch += c;
+            i++;
+
+            while (i < line.size()) {
+                ch += line[i];
+                if (line[i] == '\'') break;
+                i++;
+            }
+
+            out.push_back(ch);
+            continue;
+        }
+
+        // Operators (+ - * / ** ( ))
+        if (c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+
+            if (c == '*' && i + 1 < line.size() && line[i + 1] == '*') {
+                out.push_back("**");
+                i++;
+            } else {
+                out.push_back(string(1, c));
+            }
+            continue;
+        }
+
+        if (c == '&' && i + 1 < line.size() && line[i + 1] == '&') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+            out.push_back("&&");
+            i++;
+            continue;
+        }
+
+        if (c == '|' && i + 1 < line.size() && line[i + 1] == '|') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+            out.push_back("||");
+            i++;
+            continue;
+        }
+
+        // Comparison operators
+        if (c == '>' || c == '<' || c == '=' || c == '!') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+
+            string op(1, c);
+            if (i + 1 < line.size() && line[i + 1] == '=') {
+                op += '=';
+                i++;
+            }
+
+            out.push_back(op);
+            continue;
+        }
+
+        // Punctuation & brackets
+        if (c == ';' || c == '{' || c == '}' || c == ',' || c == '[' || c == ']') {
+            if (!temp.empty()) {
+                out.push_back(temp);
+                temp = "";
+            }
+            out.push_back(string(1, c));
+            continue;
+        }
+
+        if (c == ':' && i + 1 < line.size() && line[i + 1] == ':') {
+            temp += "::";
+            i++;
+            continue;
+        }
+
+        temp += c;
+    }
+
+    if (!temp.empty()) out.push_back(temp);
+}
+
 bool ASTParser::isOperator(const string& s) {
     return
         s == "+"  || s == "-"  || s == "*"  || s == "/"  || s == "**" ||
@@ -26,7 +182,6 @@ ASTNode* ASTParser::parse(vector<string>& tokens, int l, int r) {
     return build(tokens, l, r);
 }
 
-// Helper: Check if '(' at open_idx matches ')' at r
 static bool matchingParens(const vector<string>& tokens, int open_idx, int r) {
     if (open_idx >= r || tokens[open_idx] != "(" || tokens[r] != ")") return false;
     int depth = 0;
@@ -40,56 +195,40 @@ static bool matchingParens(const vector<string>& tokens, int open_idx, int r) {
     return false;
 }
 
-void printAST(ASTNode* node, int depth = 0) {
-    if (!node) return;
-
-    for (int i = 0; i < depth; i++) cout << "  ";
-    cout << node->getType() << "\n";
-
-    if (auto b = dynamic_cast<BinaryNode*>(node)) {
-        printAST(b->left, depth + 1);
-        printAST(b->right, depth + 1);
+static bool matchingBrackets(const vector<string>& tokens, int open_idx, int r) {
+    if (open_idx >= r || tokens[open_idx] != "[" || tokens[r] != "]") return false;
+    int depth = 0;
+    for (int i = open_idx; i <= r; i++) {
+        if (tokens[i] == "[") depth++;
+        else if (tokens[i] == "]") {
+            depth--;
+            if (depth == 0) return (i == r);
+        }
     }
-    if (auto p = dynamic_cast<ProgramNode*>(node)) {
-        for (auto s : p->statements) printAST(s, depth + 1);
-    }
-    if (auto b = dynamic_cast<BlockNode*>(node)) {
-        for (auto s : b->statements) printAST(s, depth + 1);
-    }
-    if (auto i = dynamic_cast<IfNode*>(node)) {
-        printAST(i->condition, depth + 1);
-        printAST(i->body, depth + 1);
-    }
-    if (auto w = dynamic_cast<WhileNode*>(node)) {
-        printAST(w->condition, depth + 1);
-        printAST(w->body, depth + 1);
-    }
-    if (auto f = dynamic_cast<FunctionNode*>(node)) {
-        printAST(f->body, depth + 1);
-    }
+    return false;
 }
 
 ASTNode* ASTParser::build(vector<string>& tokens, int l, int r) {
     if (l > r) return nullptr;
 
-    // 1. Strip outer parentheses ONLY if they match each other
     while (matchingParens(tokens, l, r)) {
         l++;
         r--;
     }
     if (l > r) return nullptr;
 
-    // 2. Find weakest top-level binary operator FIRST
     int depth = 0;
+    int b_depth = 0;
     int best = -1;
 
     for (int i = r; i >= l; i--) {
         if (tokens[i] == ")") { depth++; continue; }
         if (tokens[i] == "(") { depth--; continue; }
-        if (depth != 0) continue;
+        if (tokens[i] == "]") { b_depth++; continue; }
+        if (tokens[i] == "[") { b_depth--; continue; }
+        if (depth != 0 || b_depth != 0) continue;
 
         if (isOperator(tokens[i])) {
-            // Skip unary minus at the very start of expression
             if (tokens[i] == "-" && i == l) continue;
 
             if (best == -1 || precedence(tokens[i]) < precedence(tokens[best])) {
@@ -104,27 +243,59 @@ ASTNode* ASTParser::build(vector<string>& tokens, int l, int r) {
         return new BinaryNode(tokens[best], left, right);
     }
 
-    // 3. Unary operators (-x or !x)
     if (l < r && (tokens[l] == "-" || tokens[l] == "!")) {
         ASTNode* child = build(tokens, l + 1, r);
         return new UnaryNode(tokens[l], child);
     }
 
-    // 4. Function call detection: name(arg1, arg2)
+    // 1. List Literal: [1, 2, 3, 4, 5] or []
+    if (tokens[l] == "[" && matchingBrackets(tokens, l, r)) {
+        vector<ASTNode*> elems;
+        int i = l + 1;
+        int start = i;
+        int p_depth = 0, br_depth = 0;
+
+        for (; i <= r; i++) {
+            if (i < r) {
+                if (tokens[i] == "(") p_depth++;
+                else if (tokens[i] == ")") p_depth--;
+                else if (tokens[i] == "[") br_depth++;
+                else if (tokens[i] == "]") br_depth--;
+            }
+            if ((tokens[i] == "," && p_depth == 0 && br_depth == 0) || i == r) {
+                if (start <= i - 1) {
+                    elems.push_back(build(tokens, start, i - 1));
+                }
+                start = i + 1;
+            }
+        }
+        return new ListLiteralNode(elems);
+    }
+
+    // 2. List / Map Element Access: x[i] or mp["key"] or mod.arr[i]
+    if (l < r && matchingBrackets(tokens, l + 1, r)) {
+        ASTNode* idx_expr = build(tokens, l + 2, r - 1);
+        return new ListIndexNode(tokens[l], idx_expr);
+    }
+
+    // 3. Function, Library, Module, or Container Method Call
     if (l < r && matchingParens(tokens, l + 1, r)) {
         vector<ASTNode*> args;
         CallNode* node = new CallNode(tokens[l], args);
-        node->name = tokens[l];
 
         int i = l + 2;
         int start = i;
-        int p_depth = 0;
+        int p_depth = 0, br_depth = 0;
 
         for (; i <= r; i++) {
-            if (i < r && tokens[i] == "(") p_depth++;
-            if (i < r && tokens[i] == ")") p_depth--;
+            if (i < r) {
+                if (tokens[i] == "(") p_depth++;
+                else if (tokens[i] == ")") p_depth--;
+                else if (tokens[i] == "[") br_depth++;
+                else if (tokens[i] == "]") br_depth--;
+            }
 
-            if ((tokens[i] == "," && p_depth == 0) || i == r) {
+            if ((tokens[i] == "," && p_depth == 0 && br_depth == 0) || i == r) {
                 if (start <= i - 1) {
                     args.push_back(build(tokens, start, i - 1));
                 }
@@ -136,10 +307,11 @@ ASTNode* ASTParser::build(vector<string>& tokens, int l, int r) {
         return node;
     }
 
-    // 5. Single token (Literals & Variables)
+    // 4. Single token (Literals & Variables)
     if (l == r) {
         string t = tokens[l];
 
+        if (t == "struct") return new ObjectNewNode();
         if (t == "true") return new BoolNode(true);
         if (t == "false") return new BoolNode(false);
 
@@ -162,7 +334,7 @@ ASTNode* ASTParser::build(vector<string>& tokens, int l, int r) {
         }
 
         if (isNumber) {
-            return new NumberNode(stod(t));
+            return new NumberNode(stod(t), dot);
         }
 
         return new VariableNode(t);
@@ -171,9 +343,6 @@ ASTNode* ASTParser::build(vector<string>& tokens, int l, int r) {
     return nullptr;
 }
 
-//=====================================
-// Parse whole program (Brace-Aware!)
-//=====================================
 ProgramNode* ASTParser::parseProgram(vector<string>& tokens) {
     ProgramNode* p = new ProgramNode();
     vector<string> current;
@@ -190,7 +359,6 @@ ProgramNode* ASTParser::parseProgram(vector<string>& tokens) {
             if (brace_depth > 0) brace_depth--;
             current.push_back(t);
 
-            // End of a top-level { ... } block
             if (brace_depth == 0) {
                 StatementNode* s = parseStatement(current);
                 if (s != nullptr) p->statements.push_back(s);
@@ -199,9 +367,7 @@ ProgramNode* ASTParser::parseProgram(vector<string>& tokens) {
             continue;
         }
 
-        // Top-level semicolon (outside of { ... } and for(...) headers)
         if (t == ";" && brace_depth == 0 && paren_depth == 0) {
-            // Check if we are inside a `for:` header before its `{`
             if (!current.empty() && current[0] == "for:") {
                 current.push_back(t);
                 continue;
@@ -224,9 +390,6 @@ ProgramNode* ASTParser::parseProgram(vector<string>& tokens) {
     return p;
 }
 
-//=====================================
-// Parse { ... } block (Brace-Aware!)
-//=====================================
 BlockNode* ASTParser::parseBlock(vector<string>& tokens) {
     BlockNode* b = new BlockNode();
     vector<string> current;
@@ -239,14 +402,13 @@ BlockNode* ASTParser::parseBlock(vector<string>& tokens) {
 
         if (t == "{") {
             depth++;
-            if (depth == 1) continue; // Skip outer '{'
+            if (depth == 1) continue;
         }
 
         if (t == "}") {
             depth--;
-            if (depth == 0) continue; // Skip outer '}'
+            if (depth == 0) continue;
 
-            // A nested block inside this block just closed
             if (depth == 1) {
                 current.push_back(t);
                 StatementNode* s = parseStatement(current);
@@ -279,17 +441,13 @@ BlockNode* ASTParser::parseBlock(vector<string>& tokens) {
     return b;
 }
 
-//=====================================
-// Parse one statement
-//=====================================
 StatementNode* ASTParser::parseStatement(vector<string>& t) {
     if (t.empty()) return nullptr;
 
-    //---------------------------------
-    // let: x = 100  OR  let: int x = 100  OR  let: x
-    //---------------------------------
+    // let: x = 100  OR  let: string s  OR  let: st = inrgngf.stack()
     if (t[0] == "let:") {
         string name = "";
+        string explicit_type = "";
         ASTNode* value = nullptr;
 
         int eq = -1;
@@ -301,62 +459,119 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         }
 
         if (eq != -1) {
-            // Variable name is always right before '='
             name = t[eq - 1];
+            if (eq == 3) explicit_type = t[1];
             value = parse(t, eq + 1, (int)t.size() - 1);
         } else if (t.size() >= 2) {
-            // Uninitialized variable (let: x  or  let: int x)
             name = t.back();
+            if (t.size() >= 3) explicit_type = t[1];
+        }
+
+        if (!value) {
+            if (explicit_type == "string") value = new StringNode("");
+            else if (explicit_type == "double" || explicit_type == "float") value = new NumberNode(0.0, true);
+            else if (explicit_type == "bool") value = new BoolNode(false);
         }
 
         return new DeclareNode(name, value);
     }
 
-    //---------------------------------
-    // using: math
-    //---------------------------------
-    if (t[0] == "using:" && t.size() > 1) {
-        return new UsingNode(t[1]);
+    // list: x = [1, 2, 3, 4, 5];  OR  list: x;
+    if (t[0] == "list:") {
+        string name = "";
+        ASTNode* value = nullptr;
+
+        int eq = -1;
+        for (int i = 1; i < (int)t.size(); i++) {
+            if (t[i] == "=") { eq = i; break; }
+        }
+
+        if (eq != -1) {
+            name = t[eq - 1];
+            value = parse(t, eq + 1, (int)t.size() - 1);
+        } else if (t.size() >= 2) {
+            name = t.back();
+        }
+
+        if (!value) value = new ListLiteralNode({});
+        return new DeclareNode(name, value);
     }
 
-    //---------------------------------
-    // break / continue
-    //---------------------------------
+    // using: algorithum  OR  using: algorithum as  OR  using: algorithum as inrgngf
+    if (t[0] == "using:" && t.size() > 1) {
+        string lib = t[1];
+        string alias = "";
+        if (t.size() >= 4 && t[2] == "as") {
+            alias = t[3];
+        }
+        return new UsingNode(lib, alias);
+    }
+
+    // import: "math_kit";  OR  import: "engine/physics" as phys;
+    if (t[0] == "import:" && t.size() > 1) {
+        string raw_path = t[1];
+        if (raw_path.size() >= 2 && raw_path.front() == '"' && raw_path.back() == '"') {
+            raw_path = raw_path.substr(1, raw_path.size() - 2);
+        }
+
+        string alias = "";
+        if (t.size() >= 4 && t[2] == "as") {
+            alias = t[3];
+        } else {
+            size_t slash = raw_path.find_last_of("/\\");
+            alias = (slash == string::npos) ? raw_path : raw_path.substr(slash + 1);
+            if (alias.size() > 4 && alias.substr(alias.size() - 4) == ".agd") {
+                alias = alias.substr(0, alias.size() - 4);
+            }
+        }
+        return new ImportNode(raw_path, alias);
+    }
+
     if (t[0] == "break") return new BreakNode();
     if (t[0] == "continue") return new ContinueNode();
 
-    //---------------------------------
-    // op: x + 5
-    //---------------------------------
+    // Multi-Output op: x, l, inrgngf.max(1, 2), mp["key"];
     if (t[0] == "op:") {
-        ASTNode* expr = parse(t, 1, (int)t.size() - 1);
-        return new OutputNode(expr);
+        vector<ASTNode*> exprs;
+        int start = 1;
+        int p_depth = 0;
+        int b_depth = 0;
+
+        for (int i = 1; i <= (int)t.size(); i++) {
+            if (i < (int)t.size()) {
+                if (t[i] == "(") p_depth++;
+                else if (t[i] == ")") p_depth--;
+                else if (t[i] == "[") b_depth++;
+                else if (t[i] == "]") b_depth--;
+            }
+            if (i == (int)t.size() || (t[i] == "," && p_depth == 0 && b_depth == 0)) {
+                if (start <= i - 1) {
+                    ASTNode* e = parse(t, start, i - 1);
+                    if (e) exprs.push_back(e);
+                }
+                start = i + 1;
+            }
+        }
+        return new OutputNode(exprs);
     }
 
-    //---------------------------------
-    // ip: x
-    //---------------------------------
+    // Multi-Input ip: x;  OR  ip: x, y, z;
     if (t[0] == "ip:" && t.size() > 1) {
-        return new InputNode(t[1]);
+        vector<string> names;
+        for (size_t i = 1; i < t.size(); i++) {
+            if (t[i] != ",") names.push_back(t[i]);
+        }
+        return new InputNode(names);
     }
 
-    //---------------------------------
-    // return x
-    //---------------------------------
     if (t[0] == "return") {
         ASTNode* expr = parse(t, 1, (int)t.size() - 1);
         return new ReturnNode(expr);
     }
 
-  //---------------------------------
-    // AGADO PRO FOR LOOP:
-    // Format: for: start;step(cond){ ... }
-    // Example: for: 100;-1(a<=r){}  OR  for: 0;1(i<10){}
-    //---------------------------------
     if (t[0] == "for:" || t[0] == "for") {
         ForNode* node = new ForNode();
 
-        // Allow both "for:" and "for :" (with a space)
         int h_start = 1;
         if (h_start < (int)t.size() && t[h_start] == ":") h_start++;
 
@@ -368,7 +583,6 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         }
         if (semi == -1 || brace == -1) return nullptr;
 
-        // Find the (condition) right before '{'
         paren_close = brace - 1;
         if (paren_close <= semi || t[paren_close] != ")") {
             cout << "Syntax Error in for: expected (...) before {\n";
@@ -388,7 +602,6 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         }
         if (paren_open == -1) return nullptr;
 
-        // 1. Slice tokens: start, step, condition, and body
         vector<string> startTokens(t.begin() + h_start, t.begin() + semi);
         vector<string> stepTokens(t.begin() + semi + 1, t.begin() + paren_open);
         vector<string> condTokens(t.begin() + paren_open + 1, t.begin() + paren_close);
@@ -396,7 +609,6 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
 
         if (stepTokens.empty()) stepTokens = {"1"};
 
-        // 2. Find the comparison operator inside (a <= r)
         int op_idx = -1;
         for (int i = 0; i < (int)condTokens.size(); i++) {
             const string& s = condTokens[i];
@@ -425,18 +637,16 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         bool rhs_id = is_ident(rhs);
         bool is_neg_step = (!stepTokens.empty() && (stepTokens[0] == "-" || stepTokens[0][0] == '-'));
 
-        // 3. Determine which side of (a <= r) is the loop variable
         string varName = "";
         if (lhs_id && !rhs_id) {
-            varName = lhs[0]; // e.g. (i < 10) or (i <= n - 1)
+            varName = lhs[0];
         } else if (!lhs_id && rhs_id) {
-            varName = rhs[0]; // e.g. (10 <= r) or (n - 1 <= r)
+            varName = rhs[0];
         } else if (lhs_id && rhs_id) {
-            // Both are variables: use Step-Direction + Inequality logic
             if (cmp_op == "<" || cmp_op == "<=") {
-                varName = is_neg_step ? rhs[0] : lhs[0]; // 100;-1(a<=r) -> r | 0;1(i<=n) -> i
+                varName = is_neg_step ? rhs[0] : lhs[0];
             } else if (cmp_op == ">" || cmp_op == ">=") {
-                varName = is_neg_step ? lhs[0] : rhs[0]; // 100;-1(r>=a) -> r | 0;1(n>=i) -> i
+                varName = is_neg_step ? lhs[0] : rhs[0];
             } else {
                 varName = rhs[0];
             }
@@ -445,22 +655,16 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
             return nullptr;
         }
 
-        // 4. Build AST Nodes (Init, Condition, Step, Body)
         ASTNode* startAST = parse(startTokens, 0, (int)startTokens.size() - 1);
         node->init = new DeclareNode(varName, startAST);
-
         node->cond = parse(condTokens, 0, (int)condTokens.size() - 1);
 
         ASTNode* stepAST = parse(stepTokens, 0, (int)stepTokens.size() - 1);
         node->step = new AssignNode(varName, new BinaryNode("+", new VariableNode(varName), stepAST));
-
         node->body = parseBlock(blockTokens);
         return node;
     }
 
-    //---------------------------------
-    // while: condition { ... }
-    //---------------------------------
     if (t[0] == "while:") {
         WhileNode* node = new WhileNode();
         int brace = -1;
@@ -475,9 +679,6 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         return node;
     }
 
-    //---------------------------------
-    // if(condition){...}
-    //---------------------------------
     if (t[0] == "if") {
         IfNode* node = new IfNode();
         int start = -1, end = -1;
@@ -495,9 +696,6 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         return node;
     }
 
-    //---------------------------------
-    // while(condition){...}
-    //---------------------------------
     if (t[0] == "while") {
         WhileNode* node = new WhileNode();
         int start = -1, end = -1;
@@ -514,13 +712,7 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         return node;
     }
 
-    //---------------------------------
-    // UNIVERSAL AGADO FUNCTION:
-    // func: name = [](a, &b) { ... }
-    // func: name = [&](a, &b) { ... }
-    //---------------------------------
     if (t[0] == "func:" || t[0] == "func") {
-        // Must follow: func: name = [](){}
         if (t.size() < 5 || t[2] != "=") {
             cout << "Syntax Error: function must use 'func: name = [](){}'\n";
             return nullptr;
@@ -537,15 +729,13 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
         }
         if (p_open == -1 || p_close == -1 || brace == -1) return nullptr;
 
-        // 1. Parse capture mode between '=' (index 2) and '(' (p_open)
         f->capture_global = false;
         for (int i = 3; i < p_open; i++) {
             if (t[i].find("&") != string::npos) {
-                f->capture_global = true; // [&] -> allow globals
+                f->capture_global = true;
             }
         }
 
-        // 2. Parse parameters inside (a, &b)
         bool next_is_ref = false;
         for (int i = p_open + 1; i < p_close; i++) {
             if (t[i] == ",") continue;
@@ -567,22 +757,35 @@ StatementNode* ASTParser::parseStatement(vector<string>& t) {
             f->is_ref_param.push_back(is_ref);
         }
 
-        // 3. Parse function body
         vector<string> body(t.begin() + brace, t.end());
         f->body = parseBlock(body);
         return f;
     }
 
-    //---------------------------------
-    // Standalone Function Call: name(a, b);
-    //---------------------------------
+    // Standalone Function / Method Call: name(a, b); or mod.fn(a); or st.push(10);
     if (t.size() >= 3 && t[1] == "(" && t.back() == ")") {
         ASTNode* call = parse(t, 0, (int)t.size() - 1);
         return dynamic_cast<StatementNode*>(call);
     }
-    //---------------------------------
+
+    // List / Map Element Assignment: x[i] = val; or mp["key"] = val; or mod.arr[i] = val;
+    if (t.size() >= 5 && t[1] == "[") {
+        int close_b = -1, b_depth = 0;
+        for (int i = 1; i < (int)t.size(); i++) {
+            if (t[i] == "[") b_depth++;
+            else if (t[i] == "]") {
+                b_depth--;
+                if (b_depth == 0) { close_b = i; break; }
+            }
+        }
+        if (close_b != -1 && close_b + 1 < (int)t.size() && t[close_b + 1] == "=") {
+            ASTNode* idx_expr = parse(t, 2, close_b - 1);
+            ASTNode* val_expr = parse(t, close_b + 2, (int)t.size() - 1);
+            return new ListAssignNode(t[0], idx_expr, val_expr);
+        }
+    }
+
     // Assignment: x = x + 1
-    //---------------------------------
     if (t.size() > 2 && t[1] == "=") {
         string name = t[0];
         ASTNode* expr = parse(t, 2, (int)t.size() - 1);

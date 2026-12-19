@@ -1,44 +1,98 @@
-# Agado Programming Language (`agado-lang`)
-> **An interpreted programming language engineered with a custom memory snapshot system, execution isolation, and directional rollback error handling.**
+# Agado Programming Language (`.agd`)
 
-> **Developer Workflow:** *This project is in active development using an AI-assisted "vibe coding" workflow. I designed the core system architecture (e.g., the execution isolation boundaries, snapshot memory model) and utilized AI agents to accelerate syntax generation and rapid prototyping.*
-
----
-
-## 🏗️ Core Architecture
-Agado is designed to handle complex state management directly at the language runtime level. 
-
-* **Execution Isolation:** Sandboxes variable scopes to prevent unintended side effects during recursive or high-risk execution loops.
-* **The Snapshot System:** Implements persistent state tracking via custom memory checkpoints and explicit locator markers.
-* **Directional Rollback:** Allows developers to trigger conditional rollback blocks, automatically reverting runtime state to a prior checkpoint without crashing the interpreter.
+> **A fast, custom-built programming language powered by a C++20 direct-threaded bytecode virtual machine, flat-array ARC memory pools, V8-style object shapes, a lazy module linker, and a native Win32 GUI backend.**
 
 ---
 
-## 🛠️ Tech Stack & Requirements
-* **Language:** C++ (Standard C++17/20)
-* **Build System:** CMake & Ninja
-* **Toolchain:** LLVM MinGW
+## Core Architecture
+
+Agado compiles source files into a flat bytecode image, frees the entire AST before execution begins, and runs 100% on its custom virtual machine (`BytecodeVM`):
+
+* **Direct-Threaded Bytecode VM:** Uses computed `goto` dispatch (`bytecode.hpp`) with 16-byte tagged values (`AgdVal`) and fused loop superinstructions (`ADD_GLOBAL_INT`, `FOR_STEP_LT_GI`, `FOR_STEP_LT_GG`).
+* **Deterministic Pool-Based Memory Management:** Stores lists, stacks, priority queues, maps, and objects in contiguous flat-array pools with O(1) free-list recycling, runtime borrow/move ownership flags, and end-of-iteration loop scope drops.
+* **V8-Style Hidden Classes (Structs):** Dynamic `struct` objects share property layouts via shape transition tables and support first-class function fields (`obj.method()`).
+* **Scoped Function Isolation:** Functions explicitly declare whether they are strictly isolated (`[]`) or capture module globals (`[&]`), and support pass-by-reference parameters (`&param`).
+* **Lazy Static Module Linker:** `import:` indexes modules and compiles only the functions and globals actually referenced by the program.
+* **Native Libraries & GUI Backend:** Built-in `math`, `algorithum` (`list`, `stack`, `min_pq`, `max_pq`, `map`, `sort`, `binary_search`, `lower_bound`, `upper_bound`), and a double-buffered Win32 GDI `gui` backend (`agd_gui.hpp` / `agd_gui.cpp`) powering an `.agd`-written widget library (`lib/agd_gui.agd`).
 
 ---
 
-## 🗺️ Roadmap & Current Status
-- [x] Build core Abstract Syntax Tree (AST) parser.
-- [x] Implement variable assignment, scopes, and lexical analysis.
-- [ ] **[In Progress]** Engineer state checkpointing and locator marker logic.
-- [ ] **[Planned]** Finalize directional rollback error handling blocks.
+## Project Structure
+
+```text
+.
+├── agado_ip_pl.cpp      # VM entry point, file loader, AST cleanup & benchmark timer
+├── ast.hpp / ast.cpp    # Tokenizer and precedence-climbing AST parser
+├── bytecode.hpp         # Lazy module linker, bytecode compiler & direct-threaded VM
+├── agd_gui.hpp / .cpp   # Double-buffered Win32 GDI window, drawing & input backend
+├── lib/                 # Standard library modules written in Agado
+│   ├── agd_gui.agd      # Buttons, sliders, panels & UI helpers
+│   ├── agdchess.agd     # Chess engine written in .agd
+│   ├── agdgraph.agd     # Graph algorithms
+│   ├── agdnum.agd       # Numerical utilities
+│   ├── agdsci.agd       # Scientific helpers
+│   ├── agdstat.agd      # Statistics helpers
+│   └── agtouch.agd      # Helper module
+├── agd-language/        # VS Code syntax highlighting extension (v0.0.2)
+└── test_gui.agd         # Interactive native GUI demo
+```
 
 ---
 
-## ⚙️ How to Build & Run
-bash
-git clone https://github.com/ronikingpro12345-star/agado-lang.git
-cd agado-lang
-mkdir build && cd build
-cmake -G "Ninja" ..
-ninja
+## Quick Syntax Overview
 
+```agd
+using: ioput;
+using: algorithum as al;
+import: "lib/agd_gui" as ui;
+
+// Isolated function [] vs global-capturing function [&]
+func: add = [] (a, b) {
+    return a + b;
+}
+
+// Variables, lists, and structs
+let: total = 0;
+list: nums = [5, 2, 9, 1];
+al.sort(nums);
+
+let: p = struct;
+p.name = "Agado";
+p.version = 2;
+
+// Agado loop syntax: for: start; step(condition)
+for: 0; 1(i < nums.size()) {
+    total = add(total, nums[i]);
+}
+
+op: p.name, "sum =", total;
+```
 
 ---
 
-## 📄 License
-Available under the [GNU Lesser General Public License v2.1](LICENSE).
+## Build & Run (Windows / MSYS2 GCC)
+
+Requires **GCC / MinGW-w64** with **C++20** support on Windows:
+
+```powershell
+# Build the optimized Agado VM + Win32 GUI backend
+g++ -O3 -march=native -std=c++20 agado_ip_pl.cpp ast.cpp agd_gui.cpp -lgdi32 -luser32 -o agado.exe
+
+# Run any .agd script
+.\agado.exe test_gui.agd
+```
+
+### VS Code Extension (`agd-language`)
+Syntax highlighting for `.agd` files is included in `agd-language/`:
+```powershell
+cd agd-language
+code --install-extension agd-language-0.0.2.vsix --force
+```
+
+---
+
+## Development Notes
+Designed and architected as an ongoing systems-programming project, combining custom VM design with AI-assisted rapid prototyping and iteration.
+
+## License
+Distributed under the **GNU Lesser General Public License v2.1** — see [LICENSE](LICENSE).

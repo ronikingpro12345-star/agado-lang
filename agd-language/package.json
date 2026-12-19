@@ -1,11 +1,12 @@
 {
   "name": "agd-language",
+  "publisher": "ronikingpro12345",
   "displayName": "AGD Language",
-  "description": "AGD language support",
-  "version": "0.0.1",
+  "description": "Syntax highlighting and language support for the Agado (.agd) programming language",
+  "version": "0.0.2",
   "engines": {
-  "vscode": "^1.70.0"
-},
+    "vscode": "^1.70.0"
+  },
   "categories": [
     "Programming Languages"
   ],
@@ -13,17 +14,17 @@
     "languages": [
       {
         "id": "agd",
-        "aliases": ["AGD", "agd"],
+        "aliases": ["AGD", "agd", "Agado"],
         "extensions": [".agd"],
         "configuration": "./language-configuration.json"
       }
     ],
-   "grammars": [
-  {
-    "language": "agd",
-    "scopeName": "source.agd",
-    "path": "./syntaxes/agd.tmLanguage.json"
-  }
-]
+    "grammars": [
+      {
+        "language": "agd",
+        "scopeName": "source.agd",
+        "path": "./syntaxes/agd.tmLanguage.json"
+      }
+    ]
   }
 }

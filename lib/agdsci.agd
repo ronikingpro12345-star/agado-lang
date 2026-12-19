@@ -1,0 +1,138 @@
+using: math as m;
+
+let: pi = 3.141592653589793;
+let: e = 2.718281828459045;
+
+func: exp = [](x) {
+    let: neg = false;
+    let: v = x;
+    if (v < 0) {
+        neg = true;
+        v = 0 - v;
+    }
+    if (v > 30) {
+        v = 30;
+    }
+    let: halves = 0;
+    while (v > 1.0) {
+        v = v * 0.5;
+        halves = halves + 1;
+    }
+    let: sum = 1.0;
+    let: term = 1.0;
+    for: 1; 1 (k < 15) {
+        term = term * v / k;
+        sum = sum + term;
+    }
+    for: 0; 1 (h < halves) {
+        sum = sum * sum;
+    }
+    if (neg) {
+        return 1.0 / sum;
+    }
+    return sum;
+}
+
+func: ln = [&](x) {
+    if (x <= 0) {
+        return 0;
+    }
+    let: v = x;
+    let: k = 0;
+    while (v > 2.0) {
+        v = v / e;
+        k = k + 1;
+    }
+    while (v < 0.5) {
+        v = v * e;
+        k = k - 1;
+    }
+    let: t = (v - 1.0) / (v + 1.0);
+    let: t2 = t * t;
+    let: p = t;
+    let: sum = 0.0;
+    for: 0; 1 (i < 12) {
+        sum = sum + p / (2 * i + 1);
+        p = p * t2;
+    }
+    return k + 2.0 * sum;
+}
+
+func: sin = [&](x) {
+    let: two_pi = 2.0 * pi;
+    let: r = x - m.floor((x + pi) / two_pi) * two_pi;
+    let: term = r;
+    let: sum = r;
+    for: 1; 1 (k < 10) {
+        term = (0 - term) * r * r / ((2 * k) * (2 * k + 1));
+        sum = sum + term;
+    }
+    return sum;
+}
+
+func: cos = [&](x) {
+    let: two_pi = 2.0 * pi;
+    let: r = x - m.floor((x + pi) / two_pi) * two_pi;
+    let: term = 1.0;
+    let: sum = 1.0;
+    for: 1; 1 (k < 10) {
+        term = (0 - term) * r * r / ((2 * k - 1) * (2 * k));
+        sum = sum + term;
+    }
+    return sum;
+}
+
+func: tanh_val = [](x) {
+    let: e2 = exp(2.0 * x);
+    return (e2 - 1.0) / (e2 + 1.0);
+}
+
+func: integrate_poly = [](c0, c1, c2, a, b, steps) {
+    let: n = steps;
+    let: half_n = m.floor(n / 2);
+    if (n - half_n * 2 != 0) {
+        n = n + 1;
+    }
+    let: h = (b - a) / n;
+    let: total = 0.0;
+    for: 0; 1 (i <= n) {
+        let: x = a + i * h;
+        let: fx = c0 + c1 * x + c2 * x * x;
+        let: w = 2.0;
+        if (i - m.floor(i / 2) * 2 != 0) {
+            w = 4.0;
+        }
+        if (i == 0) {
+            w = 1.0;
+        }
+        if (i == n) {
+            w = 1.0;
+        }
+        total = total + w * fx;
+    }
+    return total * h / 3.0;
+}
+
+func: rk4_projectile = [](y0, vy0, g, dt, steps) {
+    let: y = y0;
+    let: vy = vy0;
+    let: t = 0.0;
+    for: 0; 1 (i < steps) {
+        let: k1y = vy;
+        let: k1v = 0 - g;
+        let: k2y = vy + 0.5 * dt * k1v;
+        let: k2v = 0 - g;
+        let: k3y = vy + 0.5 * dt * k2v;
+        let: k3v = 0 - g;
+        let: k4y = vy + dt * k3v;
+        let: k4v = 0 - g;
+        y = y + (dt / 6.0) * (k1y + 2.0 * k2y + 2.0 * k3y + k4y);
+        vy = vy + (dt / 6.0) * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
+        t = t + dt;
+    }
+    let: state = struct;
+    state.y = y;
+    state.vy = vy;
+    state.t = t;
+    return state;
+}

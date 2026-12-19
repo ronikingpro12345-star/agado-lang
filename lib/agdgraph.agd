@@ -1,0 +1,104 @@
+using: algo as al;
+
+func: new_graph = [](n) {
+    let: g = struct;
+    g.n = n;
+    list: adj = [];
+    for: 0; 1 (i < n) {
+        list: row = [];
+        adj.push(row);
+    }
+    g.adj = adj;
+    return g;
+}
+
+func: add_edge = [](g, u, v, w) {
+    let: adj = g.adj;
+    let: row = adj[u];
+    row.push([v, w]);
+}
+
+func: add_undirected = [](g, u, v, w) {
+    add_edge(g, u, v, w);
+    add_edge(g, v, u, w);
+}
+
+func: dijkstra = [](g, src) {
+    let: n = g.n;
+    let: adj = g.adj;
+    let: inf = 1000000000;
+    list: dist = [];
+    for: 0; 1 (i < n) {
+        dist.push(inf);
+    }
+    dist[src] = 0;
+
+    let: pq = al.min_pq();
+     pq.push([0, src]);
+
+    while (!pq.empty()) {
+        let: cur = pq.pop();
+        let: d = cur[0];
+        let: u = cur[1];
+        if (d <= dist[u]) {
+            let: nbrs = adj[u];
+            let: deg = nbrs.size();
+            for: 0; 1 (i < deg) {
+                let: edge = nbrs[i];
+                let: v = edge[0];
+                let: w = edge[1];
+                if (d + w < dist[v]) {
+                    dist[v] = d + w;
+                    pq.push([dist[v], v]);
+                }
+            }
+        }
+    }
+    return dist;
+}
+
+func: dsu_new = [](n) {
+    let: dsu = struct;
+    list: p = [];
+    list: sz = [];
+    for: 0; 1 (i < n) {
+        p.push(i);
+        sz.push(1);
+    }
+    dsu.parent = p;
+    dsu.size = sz;
+    return dsu;
+}
+
+func: dsu_find = [](dsu, x) {
+    let: p = dsu.parent;
+    let: root = x;
+    while (p[root] != root) {
+        root = p[root];
+    }
+    let: cur = x;
+    while (p[cur] != root) {
+        let: nxt = p[cur];
+        p[cur] = root;
+        cur = nxt;
+    }
+    return root;
+}
+
+func: dsu_union = [](dsu, a, b) {
+    let: ra = dsu_find(dsu, a);
+    let: rb = dsu_find(dsu, b);
+    if (ra == rb) {
+        return false;
+    }
+    let: p = dsu.parent;
+    let: sz = dsu.size;
+    if (sz[ra] < sz[rb]) {
+        let: tmp = ra;
+        ra = rb;
+        rb = tmp;
+    }
+    p[rb] = ra;
+    sz[ra] = sz[ra] + sz[rb];
+    return true;
+}

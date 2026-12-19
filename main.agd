@@ -1,3 +1,15 @@
-using: ioput;
-let:  x = "v";
-op: x;
+func: Dummy = [&]() {
+    let: this = struct;
+    this.counter = 0;
+    return this;
+};
+
+let: obj = Dummy();
+let: i = 0;
+
+while: i < 10000000 {
+    obj.counter = obj.counter + 1;
+    i = i + 1;
+}
+
+op: "Done! Counter is:", obj.counter;

@@ -1,0 +1,73 @@
+using: math as m;
+using: algo as al;
+
+func: mean = [](arr) {
+    return al.sum(arr) / arr.size();
+}
+
+func: variance = [](arr) {
+    let: mu = mean(arr);
+    let: n = arr.size();
+    let: acc = 0.0;
+    for: 0; 1 (i < n) {
+        let: d = arr[i] - mu;
+        acc = acc + d * d;
+    }
+    return acc / n;
+}
+
+func: std_dev = [](arr) {
+    return m.sqrt(variance(arr));
+}
+
+func: median = [](arr) {
+    let: s = arr.clone();
+    s.sort();
+    let: n = s.size();
+    let: mid = m.floor(n / 2);
+    if (n - mid * 2 == 1) {
+        return s[mid];
+    }
+    return (s[mid - 1] + s[mid]) / 2.0;
+}
+
+func: z_scores = [](arr) {
+    let: mu = mean(arr);
+    let: sd = std_dev(arr);
+    let: n = arr.size();
+    list: out = [];
+    for: 0; 1 (i < n) {
+        out.push((arr[i] - mu) / sd);
+    }
+    return out;
+}
+
+func: linreg = [](xs, ys) {
+    let: n = xs.size();
+    let: mx = mean(xs);
+    let: my = mean(ys);
+    let: num = 0.0;
+    let: den = 0.0;
+    for: 0; 1 (i < n) {
+        let: dx = xs[i] - mx;
+        let: dy = ys[i] - my;
+        num = num + dx * dy;
+        den = den + dx * dx;
+    }
+    let: slope = num / den;
+    let: intercept = my - slope * mx;
+    let: ss_res = 0.0;
+    let: ss_tot = 0.0;
+    for: 0; 1 (i < n) {
+        let: pred = slope * xs[i] + intercept;
+        let: r1 = ys[i] - pred;
+        let: r2 = ys[i] - my;
+        ss_res = ss_res + r1 * r1;
+        ss_tot = ss_tot + r2 * r2;
+    }
+    let: model = struct;
+    model.slope = slope;
+    model.intercept = intercept;
+    model.r2 = 1.0 - ss_res / ss_tot;
+    return model;
+}

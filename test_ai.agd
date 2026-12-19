@@ -1,0 +1,1413 @@
+using: math as m;
+import: "lib/agdchess" as chess;
+
+list: pst_mg = [];
+list: pst_eg = [];
+list: phase_w = [0, 0, 1, 1, 2, 4, 0];
+list: mat_abs = [0, 100, 325, 335, 500, 950, 20000];
+list: pass_mg = [0, 75, 45, 25, 14, 7, 3, 0];
+list: pass_eg = [0, 140, 88, 52, 28, 14, 8, 0];
+
+list: ai_row = [];
+list: ai_col = [];
+list: ai_flip = [];
+
+list: z_keys1 = [];
+list: z_keys2 = [];
+
+let: tt_size = 32768;
+list: tt_h1 = [];
+list: tt_h2 = [];
+list: tt_depth = [];
+list: tt_score = [];
+list: tt_flag = [];
+list: tt_move = [];
+
+list: killer1 = [];
+list: killer2 = [];
+list: history_tbl = [];
+list: counter_mv = [];
+
+list: path_h1 = [];
+list: path_h2 = [];
+list: game_h1 = [];
+list: game_h2 = [];
+
+list: wp_cnt = [];
+list: bp_cnt = [];
+list: wp_max_r = [];
+list: bp_min_r = [];
+list: wp_sq = [];
+list: bp_sq = [];
+list: wr_sq = [];
+list: br_sq = [];
+
+let: wk_sq = 60;
+let: bk_sq = 4;
+let: cur_h1 = 0;
+let: cur_h2 = 0;
+let: nodes = 0;
+let: ai_ready = 0;
+
+func: append_pst = [&](raw_mg, raw_eg, mg_mat, eg_mat) {
+    for: 0; 1 (i < 64) {
+        pst_mg.push(mg_mat + raw_mg[i] - 200);
+        pst_eg.push(eg_mat + raw_eg[i] - 200);
+    }
+}
+
+func: clear_all_tables = [&]() {
+    tt_h1.clear();
+    tt_h2.clear();
+    tt_depth.clear();
+    tt_score.clear();
+    tt_flag.clear();
+    tt_move.clear();
+    tt_h1.resize(32768);
+    tt_h2.resize(32768);
+    tt_depth.resize(32768);
+    tt_score.resize(32768);
+    tt_flag.resize(32768);
+    tt_move.resize(32768);
+
+    killer1.clear();
+    killer2.clear();
+    killer1.resize(64);
+    killer2.resize(64);
+
+    history_tbl.clear();
+    history_tbl.resize(4096);
+    counter_mv.clear();
+    counter_mv.resize(4096);
+
+    path_h1.clear();
+    path_h2.clear();
+    path_h1.resize(128);
+    path_h2.resize(128);
+
+    game_h1.clear();
+    game_h2.clear();
+}
+
+func: init_ai = [&]() {
+    if (ai_ready == 1) {
+        return 0;
+    }
+    chess.init_tool();
+
+    ai_row.clear();
+    ai_col.clear();
+    ai_flip.clear();
+    for: 0; 1 (i < 64) {
+        let: r = m.floor(i / 8);
+        let: c = i - r * 8;
+        ai_row.push(r);
+        ai_col.push(c);
+        ai_flip.push((7 - r) * 8 + c);
+    }
+
+    wp_cnt.resize(8);
+    bp_cnt.resize(8);
+    wp_max_r.resize(8);
+    bp_min_r.resize(8);
+    wp_sq.resize(16);
+    bp_sq.resize(16);
+    wr_sq.resize(16);
+    br_sq.resize(16);
+
+    pst_mg.clear();
+    pst_eg.clear();
+
+    list: p_mg = [
+        200, 200, 200, 200, 200, 200, 200, 200,
+        298, 334, 261, 295, 268, 326, 234, 189,
+        194, 207, 226, 231, 265, 256, 225, 180,
+        186, 213, 206, 221, 223, 212, 217, 177,
+        173, 198, 195, 212, 217, 206, 210, 175,
+        174, 196, 196, 190, 203, 203, 233, 188,
+        165, 199, 180, 177, 185, 224, 238, 178,
+        200, 200, 200, 200, 200, 200, 200, 200
+    ];
+    list: p_eg = [
+        200, 200, 200, 200, 200, 200, 200, 200,
+        378, 373, 358, 334, 347, 332, 365, 387,
+        294, 300, 285, 267, 256, 253, 282, 284,
+        232, 224, 213, 205, 198, 204, 217, 217,
+        213, 209, 197, 193, 193, 192, 203, 199,
+        204, 207, 194, 201, 200, 195, 199, 192,
+        213, 208, 208, 210, 213, 200, 202, 193,
+        200, 200, 200, 200, 200, 200, 200, 200
+    ];
+    append_pst(p_mg, p_eg, 82, 94);
+
+    list: n_mg = [
+         33, 111, 166, 151, 261, 103, 185,  95,
+        127, 159, 272, 236, 223, 262, 207, 183,
+        153, 260, 237, 265, 284, 329, 273, 244,
+        191, 217, 219, 253, 237, 269, 218, 222,
+        187, 204, 216, 213, 228, 219, 221, 192,
+        177, 191, 212, 210, 219, 217, 225, 184,
+        171, 147, 188, 203, 199, 218, 186, 181,
+         95, 179, 142, 167, 183, 172, 181, 177
+    ];
+    list: n_eg = [
+        142, 162, 187, 172, 169, 173, 137, 101,
+        175, 192, 175, 198, 191, 175, 176, 148,
+        176, 180, 210, 209, 199, 191, 181, 159,
+        183, 203, 219, 215, 222, 207, 202, 182,
+        182, 194, 216, 225, 216, 217, 204, 182,
+        177, 197, 199, 215, 210, 197, 180, 178,
+        158, 180, 190, 195, 198, 180, 177, 156,
+        171, 149, 177, 185, 178, 182, 150, 136
+    ];
+    append_pst(n_mg, n_eg, 337, 281);
+
+    list: b_mg = [
+        171, 204, 118, 163, 175, 158, 207, 192,
+        189, 204, 179, 183, 239, 177, 166, 166,
+        184, 237, 243, 240, 235, 250, 237, 198,
+        196, 205, 219, 250, 237, 237, 207, 198,
+        194, 213, 213, 226, 234, 212, 210, 204,
+        200, 215, 215, 215, 214, 227, 218, 210,
+        204, 215, 216, 200, 207, 221, 233, 201,
+        167, 197, 186, 179, 187, 188, 161, 179
+    ];
+    list: b_eg = [
+        186, 179, 189, 192, 193, 191, 183, 176,
+        192, 196, 207, 188, 197, 187, 196, 187,
+        202, 192, 200, 196, 201, 203, 197, 196,
+        194, 209, 206, 212, 206, 206, 205, 193,
+        195, 202, 209, 211, 207, 207, 196, 192,
+        189, 196, 204, 208, 205, 202, 197, 190,
+        185, 192, 199, 196, 202, 191, 184, 172,
+        177, 191, 177, 195, 191, 184, 195, 183
+    ];
+    append_pst(b_mg, b_eg, 365, 297);
+
+    list: r_mg = [
+        232, 242, 232, 251, 263, 209, 231, 243,
+        227, 232, 258, 262, 280, 267, 226, 244,
+        195, 219, 226, 236, 217, 245, 261, 216,
+        176, 189, 207, 226, 224, 235, 192, 180,
+        164, 174, 188, 199, 209, 193, 206, 178,
+        155, 172, 184, 187, 192, 194, 192, 175,
+        156, 184, 180, 191, 199, 211, 194, 130,
+        181, 187, 201, 217, 216, 207, 163, 174
+    ];
+    list: r_eg = [
+        213, 210, 218, 215, 212, 212, 208, 205,
+        211, 213, 213, 211, 197, 203, 208, 203,
+        207, 207, 207, 205, 204, 197, 195, 197,
+        204, 203, 213, 201, 202, 201, 199, 202,
+        203, 205, 208, 204, 195, 194, 192, 189,
+        196, 200, 195, 199, 193, 188, 192, 184,
+        194, 194, 194, 201, 191, 191, 193, 197,
+        191, 202, 203, 191, 195, 198, 204, 197
+    ];
+    append_pst(r_mg, r_eg, 477, 512);
+
+    list: q_mg = [
+        172, 200, 229, 212, 259, 244, 243, 245,
+        176, 161, 195, 201, 184, 257, 228, 254,
+        186, 186, 222, 226, 227, 247, 254, 257,
+        173, 173, 184, 184, 199, 217, 198, 201,
+        191, 174, 191, 190, 198, 196, 203, 197,
+        187, 202, 193, 197, 197, 203, 215, 200,
+        164, 190, 208, 211, 215, 216, 207, 205,
+        199, 182, 191, 210, 185, 175, 169, 150
+    ];
+    list: q_eg = [
+        191, 222, 222, 227, 227, 219, 210, 220,
+        183, 220, 232, 241, 258, 225, 230, 200,
+        180, 206, 209, 249, 247, 235, 219, 209,
+        203, 222, 224, 245, 257, 240, 257, 236,
+        182, 228, 219, 247, 231, 234, 239, 223,
+        184, 173, 215, 206, 209, 217, 210, 205,
+        178, 177, 170, 184, 184, 177, 164, 168,
+        167, 172, 178, 157, 195, 168, 180, 159
+    ];
+    append_pst(q_mg, q_eg, 1025, 936);
+
+    list: k_mg = [
+        135, 223, 216, 185, 144, 166, 202, 213,
+        229, 199, 180, 193, 192, 196, 162, 171,
+        191, 224, 202, 184, 180, 206, 222, 178,
+        183, 180, 188, 173, 170, 175, 186, 164,
+        151, 199, 173, 161, 154, 156, 167, 149,
+        186, 186, 178, 154, 156, 170, 185, 173,
+        201, 207, 192, 136, 157, 183, 209, 208,
+        185, 236, 212, 146, 208, 172, 224, 214
+    ];
+    list: k_eg = [
+        126, 165, 182, 182, 189, 215, 204, 183,
+        188, 217, 212, 217, 214, 240, 217, 211,
+        210, 217, 225, 215, 220, 245, 244, 213,
+        195, 219, 221, 216, 217, 230, 225, 204,
+        188, 191, 214, 225, 225, 216, 208, 187,
+        181, 194, 214, 221, 220, 212, 200, 183,
+        177, 191, 202, 208, 212, 204, 189, 173,
+        147, 170, 166, 174, 164, 175, 162, 150
+    ];
+    append_pst(k_mg, k_eg, 0, 0);
+
+    z_keys1.clear();
+    z_keys2.clear();
+    let: s1 = 987654321;
+    let: s2 = 123456789;
+    for: 0; 1 (z < 768) {
+        s1 = s1 * 48271;
+        s1 = s1 - m.floor(s1 / 2147483647) * 2147483647;
+        z_keys1.push(s1);
+        s2 = s2 * 16807;
+        s2 = s2 - m.floor(s2 / 2147483647) * 2147483647;
+        z_keys2.push(s2);
+    }
+
+    clear_all_tables();
+    ai_ready = 1;
+    return 1;
+}
+
+func: z1_val = [&](p, sq) {
+    if (p == 0) { return 0; }
+    let: pidx = p - 1;
+    if (p < 0) { pidx = 5 - p; }
+    return z_keys1[pidx * 64 + sq];
+}
+
+func: z2_val = [&](p, sq) {
+    if (p == 0) { return 0; }
+    let: pidx = p - 1;
+    if (p < 0) { pidx = 5 - p; }
+    return z_keys2[pidx * 64 + sq];
+}
+
+func: compute_hashes = [&](b) {
+    cur_h1 = 0;
+    cur_h2 = 0;
+    wk_sq = 0 - 1;
+    bk_sq = 0 - 1;
+    for: 0; 1 (i < 64) {
+        let: p = b[i];
+        if (p != 0) {
+            cur_h1 = cur_h1 + z1_val(p, i);
+            cur_h2 = cur_h2 + z2_val(p, i);
+            if (p == 6) { wk_sq = i; }
+            if (p == 0 - 6) { bk_sq = i; }
+        }
+    }
+}
+
+func: pos_h1 = [&](side) {
+    if (side < 0) {
+        return cur_h1 + 1938472613;
+    }
+    return cur_h1;
+}
+
+func: pos_h2 = [&](side) {
+    if (side < 0) {
+        return cur_h2 + 1293847561;
+    }
+    return cur_h2;
+}
+
+func: record_game_pos = [&](b, side) {
+    compute_hashes(b);
+    let: h1 = pos_h1(side);
+    let: h2 = pos_h2(side);
+    let: sz = game_h1.size();
+    if (sz > 0) {
+        if (game_h1[sz - 1] == h1) {
+            if (game_h2[sz - 1] == h2) {
+                return 0;
+            }
+        }
+    }
+    game_h1.push(h1);
+    game_h2.push(h2);
+    return 1;
+}
+
+func: is_repetition = [&](h1, h2, ply) {
+    for: 0; 1 (i < ply) {
+        if (path_h1[i] == h1) {
+            if (path_h2[i] == h2) {
+                return true;
+            }
+        }
+    }
+    let: gsz = game_h1.size();
+    for: 0; 1 (k < gsz) {
+        if (game_h1[k] == h1) {
+            if (game_h2[k] == h2) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+func: in_check_fast = [&](b, side) {
+    if (side == 1) {
+        return chess.is_attacked(b, wk_sq, 0 - 1);
+    }
+    return chess.is_attacked(b, bk_sq, 1);
+}
+
+func: eval_pos = [&](b, side) {
+    for: 0; 1 (f1 < 8) {
+        wp_cnt[f1] = 0;
+        bp_cnt[f1] = 0;
+        wp_max_r[f1] = 0 - 1;
+        bp_min_r[f1] = 8;
+    }
+
+    let: mg = 0;
+    let: eg = 0;
+    let: phase = 0;
+    let: wb = 0;
+    let: bb = 0;
+    let: wn = 0;
+    let: bn = 0;
+    let: wq = 0;
+    let: bq = 0;
+    let: wp_n = 0;
+    let: bp_n = 0;
+    let: wr_n = 0;
+    let: br_n = 0;
+
+    for: 0; 1 (i < 64) {
+        let: p = b[i];
+        if (p > 0) {
+            let: base = (p - 1) * 64 + i;
+            mg = mg + pst_mg[base];
+            eg = eg + pst_eg[base];
+            phase = phase + phase_w[p];
+            if (p == 1) {
+                let: r = ai_row[i];
+                let: c = ai_col[i];
+                wp_cnt[c] = wp_cnt[c] + 1;
+                if (r > wp_max_r[c]) { wp_max_r[c] = r; }
+                wp_sq[wp_n] = i;
+                wp_n = wp_n + 1;
+            }
+            if (p == 2) {
+                wn = wn + 1;
+                let: r = ai_row[i];
+                if (r >= 2) {
+                    if (r <= 4) {
+                        let: c = ai_col[i];
+                        let: sup = 0;
+                        if (c > 0) {
+                            if (b[(r + 1) * 8 + (c - 1)] == 1) { sup = 1; }
+                        }
+                        if (c < 7) {
+                            if (b[(r + 1) * 8 + (c + 1)] == 1) { sup = 1; }
+                        }
+                        if (sup == 1) {
+                            mg = mg + 18;
+                            eg = eg + 10;
+                        }
+                    }
+                }
+            }
+            if (p == 3) { wb = wb + 1; }
+            if (p == 4) {
+                wr_sq[wr_n] = i;
+                wr_n = wr_n + 1;
+            }
+            if (p == 5) { wq = wq + 1; }
+        }
+        if (p < 0) {
+            let: ap = 0 - p;
+            let: fsq = ai_flip[i];
+            let: base = (ap - 1) * 64 + fsq;
+            mg = mg - pst_mg[base];
+            eg = eg - pst_eg[base];
+            phase = phase + phase_w[ap];
+            if (ap == 1) {
+                let: r = ai_row[i];
+                let: c = ai_col[i];
+                bp_cnt[c] = bp_cnt[c] + 1;
+                if (r < bp_min_r[c]) { bp_min_r[c] = r; }
+                bp_sq[bp_n] = i;
+                bp_n = bp_n + 1;
+            }
+            if (ap == 2) {
+                bn = bn + 1;
+                let: r = ai_row[i];
+                if (r >= 3) {
+                    if (r <= 5) {
+                        let: c = ai_col[i];
+                        let: sup = 0;
+                        if (c > 0) {
+                            if (b[(r - 1) * 8 + (c - 1)] == 0 - 1) { sup = 1; }
+                        }
+                        if (c < 7) {
+                            if (b[(r - 1) * 8 + (c + 1)] == 0 - 1) { sup = 1; }
+                        }
+                        if (sup == 1) {
+                            mg = mg - 18;
+                            eg = eg - 10;
+                        }
+                    }
+                }
+            }
+            if (ap == 3) { bb = bb + 1; }
+            if (ap == 4) {
+                br_sq[br_n] = i;
+                br_n = br_n + 1;
+            }
+            if (ap == 5) { bq = bq + 1; }
+        }
+    }
+
+    if (wp_n == 0) {
+        if (bp_n == 0) {
+            if (wr_n == 0) {
+                if (br_n == 0) {
+                    if (wq == 0) {
+                        if (bq == 0) {
+                            if (wb + wn + bb + bn <= 1) {
+                                return 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (wb >= 2) {
+        mg = mg + 32;
+        eg = eg + 48;
+    }
+    if (bb >= 2) {
+        mg = mg - 32;
+        eg = eg - 48;
+    }
+
+    for: 0; 1 (f2 < 8) {
+        let: wc = wp_cnt[f2];
+        if (wc > 1) {
+            mg = mg - 12 * (wc - 1);
+            eg = eg - 20 * (wc - 1);
+        }
+        if (wc > 0) {
+            let: iso = 1;
+            if (f2 > 0) {
+                if (wp_cnt[f2 - 1] > 0) { iso = 0; }
+            }
+            if (f2 < 7) {
+                if (wp_cnt[f2 + 1] > 0) { iso = 0; }
+            }
+            if (iso == 1) {
+                mg = mg - 12;
+                eg = eg - 16;
+            }
+        }
+
+        let: bc = bp_cnt[f2];
+        if (bc > 1) {
+            mg = mg + 12 * (bc - 1);
+            eg = eg + 20 * (bc - 1);
+        }
+        if (bc > 0) {
+            let: iso = 1;
+            if (f2 > 0) {
+                if (bp_cnt[f2 - 1] > 0) { iso = 0; }
+            }
+            if (f2 < 7) {
+                if (bp_cnt[f2 + 1] > 0) { iso = 0; }
+            }
+            if (iso == 1) {
+                mg = mg + 12;
+                eg = eg + 16;
+            }
+        }
+    }
+
+    for: 0; 1 (kw < wp_n) {
+        let: sq = wp_sq[kw];
+        let: r = ai_row[sq];
+        let: c = ai_col[sq];
+        let: passed = 1;
+        if (bp_min_r[c] < r) { passed = 0; }
+        if (c > 0) {
+            if (bp_min_r[c - 1] < r) { passed = 0; }
+        }
+        if (c < 7) {
+            if (bp_min_r[c + 1] < r) { passed = 0; }
+        }
+        if (passed == 1) {
+            mg = mg + pass_mg[r];
+            eg = eg + pass_eg[r];
+        }
+    }
+
+    for: 0; 1 (kb < bp_n) {
+        let: sq = bp_sq[kb];
+        let: r = ai_row[sq];
+        let: c = ai_col[sq];
+        let: passed = 1;
+        if (wp_max_r[c] > r) { passed = 0; }
+        if (c > 0) {
+            if (wp_max_r[c - 1] > r) { passed = 0; }
+        }
+        if (c < 7) {
+            if (wp_max_r[c + 1] > r) { passed = 0; }
+        }
+        if (passed == 1) {
+            let: rr = 7 - r;
+            mg = mg - pass_mg[rr];
+            eg = eg - pass_eg[rr];
+        }
+    }
+
+    for: 0; 1 (rw < wr_n) {
+        let: sq = wr_sq[rw];
+        let: r = ai_row[sq];
+        let: c = ai_col[sq];
+        if (wp_cnt[c] == 0) {
+            if (bp_cnt[c] == 0) {
+                mg = mg + 22;
+                eg = eg + 10;
+            }
+            if (bp_cnt[c] > 0) {
+                mg = mg + 12;
+                eg = eg + 5;
+            }
+        }
+        if (r == 1) {
+            mg = mg + 20;
+            eg = eg + 30;
+        }
+    }
+
+    for: 0; 1 (rb < br_n) {
+        let: sq = br_sq[rb];
+        let: r = ai_row[sq];
+        let: c = ai_col[sq];
+        if (bp_cnt[c] == 0) {
+            if (wp_cnt[c] == 0) {
+                mg = mg - 22;
+                eg = eg - 10;
+            }
+            if (wp_cnt[c] > 0) {
+                mg = mg - 12;
+                eg = eg - 5;
+            }
+        }
+        if (r == 6) {
+            mg = mg - 20;
+            eg = eg - 30;
+        }
+    }
+
+    if (phase > 6) {
+        if (wk_sq >= 48) {
+            let: kc = ai_col[wk_sq];
+            let: wf = kc - 1;
+            let: wend = kc + 1;
+            if (wf < 0) { wf = 0; }
+            if (wend > 7) { wend = 7; }
+            while (wf <= wend) {
+                if (b[48 + wf] == 1) { mg = mg + 14; }
+                if (b[48 + wf] != 1) {
+                    if (b[40 + wf] == 1) { mg = mg + 7; }
+                    if (b[40 + wf] != 1) {
+                        if (wp_cnt[wf] == 0) { mg = mg - 18; }
+                    }
+                }
+                wf = wf + 1;
+            }
+        }
+        if (bk_sq >= 0) {
+            if (bk_sq < 16) {
+                let: kc = ai_col[bk_sq];
+                let: bf = kc - 1;
+                let: bend = kc + 1;
+                if (bf < 0) { bf = 0; }
+                if (bend > 7) { bend = 7; }
+                while (bf <= bend) {
+                    if (b[8 + bf] == 0 - 1) { mg = mg - 14; }
+                    if (b[8 + bf] != 0 - 1) {
+                        if (b[16 + bf] == 0 - 1) { mg = mg - 7; }
+                        if (b[16 + bf] != 0 - 1) {
+                            if (bp_cnt[bf] == 0) { mg = mg + 18; }
+                        }
+                    }
+                    bf = bf + 1;
+                }
+            }
+        }
+    }
+
+    if (phase > 24) {
+        phase = 24;
+    }
+
+    let: sc = m.floor((mg * phase + eg * (24 - phase)) / 24);
+    return sc * side + 14;
+}
+
+func: has_non_pawn = [](b, side) {
+    for: 0; 1 (i < 64) {
+        let: p = b[i];
+        if (p * side > 0) {
+            let: ap = m.abs(p);
+            if (ap >= 2) {
+                if (ap <= 5) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+func: next_ep = [](moved, f, t) {
+    if (moved == 1) {
+        if (f - t == 16) { return t + 8; }
+    }
+    if (moved == 0 - 1) {
+        if (t - f == 16) { return t - 8; }
+    }
+    return 0 - 1;
+}
+
+func: apply_search_move = [&](b, f, t, moved, cap, placed, is_ep) {
+    cur_h1 = cur_h1 - z1_val(moved, f);
+    cur_h2 = cur_h2 - z2_val(moved, f);
+
+    if (cap != 0) {
+        cur_h1 = cur_h1 - z1_val(cap, t);
+        cur_h2 = cur_h2 - z2_val(cap, t);
+    }
+
+    if (is_ep == 1) {
+        if (moved == 1) {
+            b[t + 8] = 0;
+            cur_h1 = cur_h1 - z1_val(0 - 1, t + 8);
+            cur_h2 = cur_h2 - z2_val(0 - 1, t + 8);
+        }
+        if (moved == 0 - 1) {
+            b[t - 8] = 0;
+            cur_h1 = cur_h1 - z1_val(1, t - 8);
+            cur_h2 = cur_h2 - z2_val(1, t - 8);
+        }
+    }
+
+    b[t] = placed;
+    b[f] = 0;
+    cur_h1 = cur_h1 + z1_val(placed, t);
+    cur_h2 = cur_h2 + z2_val(placed, t);
+
+    if (moved == 6) {
+        wk_sq = t;
+        if (t - f == 2) {
+            b[61] = 4;
+            b[63] = 0;
+            cur_h1 = cur_h1 - z1_val(4, 63) + z1_val(4, 61);
+            cur_h2 = cur_h2 - z2_val(4, 63) + z2_val(4, 61);
+        }
+        if (f - t == 2) {
+            b[59] = 4;
+            b[56] = 0;
+            cur_h1 = cur_h1 - z1_val(4, 56) + z1_val(4, 59);
+            cur_h2 = cur_h2 - z2_val(4, 56) + z2_val(4, 59);
+        }
+    }
+    if (moved == 0 - 6) {
+        bk_sq = t;
+        if (t - f == 2) {
+            b[5] = 0 - 4;
+            b[7] = 0;
+            cur_h1 = cur_h1 - z1_val(0 - 4, 7) + z1_val(0 - 4, 5);
+            cur_h2 = cur_h2 - z2_val(0 - 4, 7) + z2_val(0 - 4, 5);
+        }
+        if (f - t == 2) {
+            b[3] = 0 - 4;
+            b[0] = 0;
+            cur_h1 = cur_h1 - z1_val(0 - 4, 0) + z1_val(0 - 4, 3);
+            cur_h2 = cur_h2 - z2_val(0 - 4, 0) + z2_val(0 - 4, 3);
+        }
+    }
+}
+
+func: undo_search_move = [&](b, f, t, moved, cap, is_ep) {
+    b[f] = moved;
+    b[t] = cap;
+    if (is_ep == 1) {
+        if (moved == 1) { b[t + 8] = 0 - 1; }
+        if (moved == 0 - 1) { b[t - 8] = 1; }
+    }
+    if (moved == 6) {
+        wk_sq = f;
+        if (t - f == 2) {
+            b[63] = 4;
+            b[61] = 0;
+        }
+        if (f - t == 2) {
+            b[56] = 4;
+            b[59] = 0;
+        }
+    }
+    if (moved == 0 - 6) {
+        bk_sq = f;
+        if (t - f == 2) {
+            b[7] = 0 - 4;
+            b[5] = 0;
+        }
+        if (f - t == 2) {
+            b[0] = 0 - 4;
+            b[3] = 0;
+        }
+    }
+}
+
+func: score_move = [&](b, mv, tt_mv, cm_mv, ply, ep_sq) {
+    if (mv == tt_mv) {
+        return 2000000;
+    }
+    let: promo = m.floor(mv / 4096);
+    let: base = mv - promo * 4096;
+    let: f = m.floor(base / 64);
+    let: t = base - f * 64;
+    let: vic = m.abs(b[t]);
+    let: att = m.abs(b[f]);
+
+    if (promo == 4) {
+        return 1600000 + vic * 100;
+    }
+    if (vic != 0) {
+        return 1000000 + vic * 100 - att;
+    }
+    if (att == 1) {
+        if (t == ep_sq) {
+            return 1000099;
+        }
+    }
+    if (promo > 0) {
+        return 950000 + promo * 10;
+    }
+    if (ply < 64) {
+        if (killer1[ply] == mv) { return 900000; }
+        if (killer2[ply] == mv) { return 850000; }
+    }
+    if (mv == cm_mv) {
+        return 820000;
+    }
+    let: prio = 100000 + history_tbl[base];
+    if (prio < 1) { prio = 1; }
+    if (prio > 800000) { prio = 800000; }
+    return prio;
+}
+
+func: gen_scored_moves = [&](b, side, cr, ep_sq, tt_mv, cm_mv, ply, caps_only) {
+    let: raw = chess.gen_pseudo_moves(b, side, cr, ep_sq, caps_only);
+    list: scored = [];
+    let: n = raw.size();
+    for: 0; 1 (i < n) {
+        let: mv = raw[i];
+        let: prio = score_move(b, mv, tt_mv, cm_mv, ply, ep_sq);
+        scored.push(prio * 32768 + mv);
+    }
+    scored.sort_desc();
+    return scored;
+}
+
+func: tt_store = [&](idx, h1, h2, depth, best, orig_a, beta, best_mv, ply) {
+    let: replace = 0;
+    if (tt_flag[idx] == 0) { replace = 1; }
+    if (tt_h1[idx] == h1) {
+        if (tt_h2[idx] == h2) { replace = 1; }
+    }
+    if (depth >= tt_depth[idx]) { replace = 1; }
+    if (replace == 0) {
+        return 0;
+    }
+
+    let: flag = 1;
+    if (best <= orig_a) { flag = 3; }
+    if (best >= beta) { flag = 2; }
+
+    let: st_sc = best;
+    if (st_sc > 15000) { st_sc = st_sc + ply; }
+    if (st_sc < 0 - 15000) { st_sc = st_sc - ply; }
+
+    tt_h1[idx] = h1;
+    tt_h2[idx] = h2;
+    tt_depth[idx] = depth;
+    tt_score[idx] = st_sc;
+    tt_flag[idx] = flag;
+    tt_move[idx] = best_mv;
+    return 1;
+}
+
+func: qsearch = [&](b, alpha, beta, side, ep_sq, ply, qdepth) {
+    nodes = nodes + 1;
+    let: stand = eval_pos(b, side);
+    if (stand >= beta) {
+        return beta;
+    }
+    if (stand > alpha) {
+        alpha = stand;
+    }
+    if (qdepth <= 0) {
+        return alpha;
+    }
+
+    let: moves = gen_scored_moves(b, side, 0, ep_sq, 0 - 1, 0 - 1, ply, 1);
+    let: n = moves.size();
+
+    for: 0; 1 (i < n) {
+        let: mv = moves[i] - m.floor(moves[i] / 32768) * 32768;
+        let: promo = m.floor(mv / 4096);
+        let: base = mv - promo * 4096;
+        let: f = m.floor(base / 64);
+        let: t = base - f * 64;
+        let: moved = b[f];
+        let: cap = b[t];
+        let: is_ep = 0;
+        if (m.abs(moved) == 1) {
+            if (t == ep_sq) {
+                if (cap == 0) { is_ep = 1; }
+            }
+        }
+
+        if (promo == 0) {
+            if (is_ep == 0) {
+                let: vval = mat_abs[m.abs(cap)];
+                if (stand + vval + 180 < alpha) {
+                    continue;
+                }
+            }
+        }
+
+        let: placed = moved;
+        if (promo > 0) {
+            let: pt = promo + 1;
+            if (moved > 0) { placed = pt; }
+            if (moved < 0) { placed = 0 - pt; }
+        }
+
+        let: ph1 = cur_h1;
+        let: ph2 = cur_h2;
+        apply_search_move(b, f, t, moved, cap, placed, is_ep);
+
+        if (in_check_fast(b, side)) {
+            undo_search_move(b, f, t, moved, cap, is_ep);
+            cur_h1 = ph1;
+            cur_h2 = ph2;
+            continue;
+        }
+
+        let: sc = 0 - qsearch(b, 0 - beta, 0 - alpha, 0 - side, 0 - 1, ply + 1, qdepth - 1);
+
+        undo_search_move(b, f, t, moved, cap, is_ep);
+        cur_h1 = ph1;
+        cur_h2 = ph2;
+
+        if (sc >= beta) {
+            return beta;
+        }
+        if (sc > alpha) {
+            alpha = sc;
+        }
+    }
+    return alpha;
+}
+
+func: ab_search = [&](b, depth, alpha, beta, side, cr, ep_sq, ply, allow_null, prev_base) {
+    if (ply >= 60) {
+        return eval_pos(b, side);
+    }
+
+    let: h1 = pos_h1(side);
+    let: h2 = pos_h2(side);
+
+    if (ply > 0) {
+        if (is_repetition(h1, h2, ply)) {
+            return 0;
+        }
+    }
+
+    path_h1[ply] = h1;
+    path_h2[ply] = h2;
+
+    let: in_chk = in_check_fast(b, side);
+    if (in_chk) {
+        if (ply < 14) {
+            depth = depth + 1;
+        }
+    }
+
+    if (depth <= 0) {
+        return qsearch(b, alpha, beta, side, ep_sq, ply, 6);
+    }
+
+    nodes = nodes + 1;
+
+    let: mate_sc = 20000 - ply;
+    if (alpha < 0 - mate_sc) { alpha = 0 - mate_sc; }
+    if (beta > mate_sc) { beta = mate_sc; }
+    if (alpha >= beta) { return alpha; }
+
+    let: full_h1 = h1 + cr * 1315423911 + (ep_sq + 2) * 26544357;
+    let: full_h2 = h2 + cr * 2654435761 + (ep_sq + 2) * 19384723;
+    let: tt_idx = m.abs(full_h1);
+    tt_idx = tt_idx - m.floor(tt_idx / tt_size) * tt_size;
+    let: tt_mv = 0 - 1;
+
+    if (tt_flag[tt_idx] != 0) {
+        if (tt_h1[tt_idx] == full_h1) {
+            if (tt_h2[tt_idx] == full_h2) {
+                tt_mv = tt_move[tt_idx];
+                if (tt_depth[tt_idx] >= depth) {
+                    let: sc = tt_score[tt_idx];
+                    if (sc > 15000) { sc = sc - ply; }
+                    if (sc < 0 - 15000) { sc = sc + ply; }
+                    if (tt_flag[tt_idx] == 1) { return sc; }
+                    if (tt_flag[tt_idx] == 2) {
+                        if (sc >= beta) { return sc; }
+                    }
+                    if (tt_flag[tt_idx] == 3) {
+                        if (sc <= alpha) { return sc; }
+                    }
+                }
+            }
+        }
+    }
+
+    let: is_pv = 0;
+    if (beta - alpha > 1) { is_pv = 1; }
+
+    let: static_ev = 0;
+    let: have_ev = 0;
+
+    if (is_pv == 0) {
+        if (!in_chk) {
+            if (depth <= 3) {
+                static_ev = eval_pos(b, side);
+                have_ev = 1;
+                if (static_ev - 115 * depth >= beta) {
+                    return static_ev;
+                }
+                if (depth == 1) {
+                    if (static_ev + 260 <= alpha) {
+                        return qsearch(b, alpha, beta, side, ep_sq, ply, 6);
+                    }
+                }
+            }
+        }
+    }
+
+    if (allow_null == 1) {
+        if (is_pv == 0) {
+            if (!in_chk) {
+                if (depth >= 3) {
+                    if (has_non_pawn(b, side)) {
+                        if (have_ev == 0) {
+                            static_ev = eval_pos(b, side);
+                            have_ev = 1;
+                        }
+                        if (static_ev >= beta) {
+                            let: nmp_r = 2;
+                            if (depth >= 6) { nmp_r = 3; }
+                            let: nsc = 0 - ab_search(b, depth - 1 - nmp_r, 0 - beta, 1 - beta, 0 - side, cr, 0 - 1, ply + 1, 0, 0);
+                            if (nsc >= beta) {
+                                return beta;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let: can_futile = 0;
+    if (is_pv == 0) {
+        if (!in_chk) {
+            if (depth <= 2) {
+                if (have_ev == 0) {
+                    static_ev = eval_pos(b, side);
+                    have_ev = 1;
+                }
+                if (static_ev + 175 * depth <= alpha) {
+                    can_futile = 1;
+                }
+            }
+        }
+    }
+
+    let: cm_mv = 0 - 1;
+    if (prev_base >= 0) {
+        if (prev_base < 4096) {
+            cm_mv = counter_mv[prev_base];
+        }
+    }
+
+    let: orig_a = alpha;
+    let: best = 0 - 999999;
+    let: best_mv = 0 - 1;
+    let: moves = gen_scored_moves(b, side, cr, ep_sq, tt_mv, cm_mv, ply, 0);
+    let: n = moves.size();
+    let: legal = 0;
+    list: tried_quiets = [];
+
+    for: 0; 1 (i < n) {
+        let: mv = moves[i] - m.floor(moves[i] / 32768) * 32768;
+        let: promo = m.floor(mv / 4096);
+        let: base = mv - promo * 4096;
+        let: f = m.floor(base / 64);
+        let: t = base - f * 64;
+        let: moved = b[f];
+        let: cap = b[t];
+        let: is_ep = 0;
+        if (m.abs(moved) == 1) {
+            if (t == ep_sq) {
+                if (cap == 0) { is_ep = 1; }
+            }
+        }
+
+        let: is_quiet = 1;
+        if (cap != 0) { is_quiet = 0; }
+        if (promo > 0) { is_quiet = 0; }
+        if (is_ep == 1) { is_quiet = 0; }
+
+        let: placed = moved;
+        if (promo > 0) {
+            let: pt = promo + 1;
+            if (moved > 0) { placed = pt; }
+            if (moved < 0) { placed = 0 - pt; }
+        }
+
+        let: ph1 = cur_h1;
+        let: ph2 = cur_h2;
+        apply_search_move(b, f, t, moved, cap, placed, is_ep);
+
+        if (in_check_fast(b, side)) {
+            undo_search_move(b, f, t, moved, cap, is_ep);
+            cur_h1 = ph1;
+            cur_h2 = ph2;
+            continue;
+        }
+
+        let: gives_chk = in_check_fast(b, 0 - side);
+        if (can_futile == 1) {
+            if (legal > 0) {
+                if (is_quiet == 1) {
+                    if (!gives_chk) {
+                        undo_search_move(b, f, t, moved, cap, is_ep);
+                        cur_h1 = ph1;
+                        cur_h2 = ph2;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        legal = legal + 1;
+        let: ncr = chess.update_cr(cr, f, t);
+        let: nep = next_ep(moved, f, t);
+        let: sc = 0;
+
+        if (legal == 1) {
+            sc = 0 - ab_search(b, depth - 1, 0 - beta, 0 - alpha, 0 - side, ncr, nep, ply + 1, 1, base);
+        }
+        if (legal > 1) {
+            let: red = 0;
+            if (depth >= 3) {
+                if (legal >= 4) {
+                    if (!in_chk) {
+                        if (!gives_chk) {
+                            if (is_quiet == 1) {
+                                red = 1;
+                                if (depth >= 5) {
+                                    if (legal >= 8) { red = 2; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            sc = 0 - ab_search(b, depth - 1 - red, 0 - alpha - 1, 0 - alpha, 0 - side, ncr, nep, ply + 1, 1, base);
+            if (sc > alpha) {
+                if (red > 0) {
+                    sc = 0 - ab_search(b, depth - 1, 0 - beta, 0 - alpha, 0 - side, ncr, nep, ply + 1, 1, base);
+                }
+                if (red == 0) {
+                    if (sc < beta) {
+                        sc = 0 - ab_search(b, depth - 1, 0 - beta, 0 - alpha, 0 - side, ncr, nep, ply + 1, 1, base);
+                    }
+                }
+            }
+        }
+
+        undo_search_move(b, f, t, moved, cap, is_ep);
+        cur_h1 = ph1;
+        cur_h2 = ph2;
+
+        if (sc > best) {
+            best = sc;
+            best_mv = mv;
+        }
+        if (best > alpha) {
+            alpha = best;
+        }
+        if (alpha >= beta) {
+            if (is_quiet == 1) {
+                let: bonus = depth * depth;
+                if (ply < 64) {
+                    if (killer1[ply] != mv) {
+                        killer2[ply] = killer1[ply];
+                        killer1[ply] = mv;
+                    }
+                }
+                if (prev_base >= 0) {
+                    if (prev_base < 4096) {
+                        counter_mv[prev_base] = mv;
+                    }
+                }
+                let: nh = history_tbl[base] + bonus;
+                if (nh > 700000) { nh = 700000; }
+                history_tbl[base] = nh;
+
+                let: tq_n = tried_quiets.size();
+                for: 0; 1 (q < tq_n) {
+                    let: qb = tried_quiets[q];
+                    let: ph = history_tbl[qb] - bonus;
+                    if (ph < 0 - 90000) { ph = 0 - 90000; }
+                    history_tbl[qb] = ph;
+                }
+            }
+            break;
+        }
+        if (is_quiet == 1) {
+            tried_quiets.push(base);
+        }
+    }
+
+    if (legal == 0) {
+        if (in_chk) {
+            return ply - 20000;
+        }
+        return 0;
+    }
+
+    tt_store(tt_idx, full_h1, full_h2, depth, best, orig_a, beta, best_mv, ply);
+    return best;
+}
+
+func: root_pass = [&](b, depth, side, cr, ep_sq, prev_best_mv, alpha, beta) {
+    path_h1[0] = pos_h1(side);
+    path_h2[0] = pos_h2(side);
+
+    let: best_sc = 0 - 999999;
+    let: best_mv = 0 - 1;
+    let: moves = gen_scored_moves(b, side, cr, ep_sq, prev_best_mv, 0 - 1, 0, 0);
+    let: n = moves.size();
+    let: legal = 0;
+
+    for: 0; 1 (i < n) {
+        let: mv = moves[i] - m.floor(moves[i] / 32768) * 32768;
+        let: promo = m.floor(mv / 4096);
+        let: base = mv - promo * 4096;
+        let: f = m.floor(base / 64);
+        let: t = base - f * 64;
+        let: moved = b[f];
+        let: cap = b[t];
+        let: is_ep = 0;
+        if (m.abs(moved) == 1) {
+            if (t == ep_sq) {
+                if (cap == 0) { is_ep = 1; }
+            }
+        }
+
+        let: placed = moved;
+        if (promo > 0) {
+            let: pt = promo + 1;
+            if (moved > 0) { placed = pt; }
+            if (moved < 0) { placed = 0 - pt; }
+        }
+
+        let: ph1 = cur_h1;
+        let: ph2 = cur_h2;
+        apply_search_move(b, f, t, moved, cap, placed, is_ep);
+
+        if (in_check_fast(b, side)) {
+            undo_search_move(b, f, t, moved, cap, is_ep);
+            cur_h1 = ph1;
+            cur_h2 = ph2;
+            continue;
+        }
+
+        legal = legal + 1;
+        let: ncr = chess.update_cr(cr, f, t);
+        let: nep = next_ep(moved, f, t);
+        let: sc = 0;
+
+        if (legal == 1) {
+            sc = 0 - ab_search(b, depth - 1, 0 - beta, 0 - alpha, 0 - side, ncr, nep, 1, 1, base);
+        }
+        if (legal > 1) {
+            sc = 0 - ab_search(b, depth - 1, 0 - alpha - 1, 0 - alpha, 0 - side, ncr, nep, 1, 1, base);
+            if (sc > alpha) {
+                if (sc < beta) {
+                    sc = 0 - ab_search(b, depth - 1, 0 - beta, 0 - alpha, 0 - side, ncr, nep, 1, 1, base);
+                }
+            }
+        }
+
+        undo_search_move(b, f, t, moved, cap, is_ep);
+        cur_h1 = ph1;
+        cur_h2 = ph2;
+
+        if (best_mv < 0) {
+            best_sc = sc;
+            best_mv = mv;
+        }
+        if (sc > best_sc) {
+            best_sc = sc;
+            best_mv = mv;
+        }
+        if (sc > alpha) {
+            alpha = sc;
+        }
+        if (alpha >= beta) {
+            break;
+        }
+    }
+
+    let: res = struct;
+    res.mv = best_mv;
+    res.score = best_sc;
+    return res;
+}
+
+func: decay_heuristics = [&]() {
+    for: 0; 1 (i < 4096) {
+        if (history_tbl[i] != 0) {
+            history_tbl[i] = m.floor(history_tbl[i] / 2);
+        }
+    }
+    for: 0; 1 (k < 64) {
+        killer1[k] = 0 - 1;
+        killer2[k] = 0 - 1;
+    }
+}
+
+func: search_iterative = [&](b, max_depth, side, cr, ep_sq) {
+    if (ai_ready == 0) {
+        init_ai();
+    }
+    record_game_pos(b, side);
+    compute_hashes(b);
+    nodes = 0;
+    decay_heuristics();
+
+    let: best_mv = 0 - 1;
+    let: best_sc = 0;
+
+    for: 1; 1 (d <= max_depth) {
+        let: use_asp = 0;
+        if (d >= 4) {
+            if (m.abs(best_sc) < 15000) {
+                use_asp = 1;
+            }
+        }
+
+        if (use_asp == 0) {
+            let: r = root_pass(b, d, side, cr, ep_sq, best_mv, 0 - 999999, 999999);
+            if (r.mv >= 0) {
+                best_mv = r.mv;
+                best_sc = r.score;
+            }
+        }
+
+        if (use_asp == 1) {
+            let: delta = 45;
+            let: al = best_sc - delta;
+            let: be = best_sc + delta;
+            let: tries = 0;
+            let: searching = true;
+            while (searching) {
+                let: r = root_pass(b, d, side, cr, ep_sq, best_mv, al, be);
+                tries = tries + 1;
+                let: handled = 0;
+                if (tries >= 5) {
+                    if (r.mv >= 0) {
+                        best_mv = r.mv;
+                        best_sc = r.score;
+                    }
+                    searching = false;
+                    handled = 1;
+                }
+                if (handled == 0) {
+                    if (r.score <= al) {
+                        delta = delta * 2;
+                        al = al - delta;
+                        if (delta > 600) { al = 0 - 999999; }
+                        handled = 1;
+                    }
+                }
+                if (handled == 0) {
+                    if (r.score >= be) {
+                        if (r.mv >= 0) { best_mv = r.mv; }
+                        delta = delta * 2;
+                        be = be + delta;
+                        if (delta > 600) { be = 999999; }
+                        handled = 1;
+                    }
+                }
+                if (handled == 0) {
+                    if (r.mv >= 0) {
+                        best_mv = r.mv;
+                        best_sc = r.score;
+                    }
+                    searching = false;
+                }
+            }
+        }
+
+        if (best_sc >= 18000) {
+            break;
+        }
+    }
+
+    let: res = struct;
+    if (best_mv >= 0) {
+        let: pr = m.floor(best_mv / 4096);
+        let: base = best_mv - pr * 4096;
+        let: f = m.floor(base / 64);
+        res.from_sq = f;
+        res.to_sq = base - f * 64;
+        res.promo = pr;
+    }
+    if (best_mv < 0) {
+        res.from_sq = 0 - 1;
+        res.to_sq = 0 - 1;
+        res.promo = 0;
+    }
+    res.score = best_sc;
+    res.nodes = nodes;
+    return res;
+}
+
+init_ai();
+let: board = chess.new_board();
+op: "T1_START";
+compute_hashes(board);
+op: "T2_HASH_OK", wk_sq, bk_sq;
+let: ev = eval_pos(board, 1);
+op: "T3_EVAL_OK", ev;
+let: gm = gen_scored_moves(board, 1, 15, 0 - 1, 0 - 1, 0 - 1, 0, 0);
+op: "T4_GEN_OK", gm.size();
+let: r1 = root_pass(board, 1, 1, 15, 0 - 1, 0 - 1, 0 - 999999, 999999);
+op: "T5_D1_OK", r1.mv, r1.score;
+let: r2 = search_iterative(board, 2, 1, 15, 0 - 1);
+op: "T6_D2_OK", r2.from_sq, r2.to_sq, r2.score, r2.nodes;
+let: r4 = search_iterative(board, 4, 1, 15, 0 - 1);
+op: "T7_D4_OK", r4.from_sq, r4.to_sq, r4.score, r4.nodes;
